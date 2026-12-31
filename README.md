@@ -19,12 +19,12 @@ writes it, reads while it writes, is killed while it writes, and looks whether a
 there. It also asks the network for a page. It changes nothing on the tablet: all it writes is
 in `aperio-probe-data` beside it.
 
-It needs the tablet's developer mode, and the tablet on the USB cable. The program is the
-artifact `aperio-probe` of the workflow "CI".
+It needs the tablet's developer mode, and the tablet on the USB cable, awake. The program is the
+artifact `aperio-probe` of the workflow "CI"; put it into a folder of that name. With `-O`, `scp`
+keeps to its old protocol, which makes that folder on the tablet.
 
 ```sh
-ssh root@10.11.99.1 mkdir -p /home/root/aperio-probe
-scp aperio-probe root@10.11.99.1:/home/root/aperio-probe/
+scp -O -r aperio-probe root@10.11.99.1:/home/root/
 ssh root@10.11.99.1 "chmod +x aperio-probe/aperio-probe && aperio-probe/aperio-probe"
 ```
 
