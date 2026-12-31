@@ -52,13 +52,11 @@ pub fn run(path: &Path, dir: &Path) -> anyhow::Result<()> {
         let _ = from_interface.send(Heard::Over);
     });
 
-    let pictures = dir.join("pictures");
     let mut app = App::new(dir.to_owned(), move |news| {
         // Nobody listens any more once the app ends.
         let _ = told.send(Heard::News(news));
     });
     let mut shown: Option<Screen> = None;
-    let mut number = 0;
     while let Ok(first) = heard.recv() {
         let mut is_new = false;
         // Whatever else came meanwhile is done before anything is drawn: drawing is slow there.
@@ -79,13 +77,7 @@ pub fn run(path: &Path, dir: &Path) -> anyhow::Result<()> {
         if !is_new && shown.as_ref() == Some(&screen) {
             continue;
         }
-        let mut drawn = screen.clone();
-        if pictures.is_dir() {
-            number += 1;
-            let picture = pictures.join(format!("{number:03}-{}.png", screen.name));
-            drawn.picture = Some(picture.display().to_string());
-        }
-        say(&socket, &serde_json::to_string(&drawn)?)?;
+        say(&socket, &serde_json::to_string(&screen)?)?;
         shown = Some(screen);
     }
     Ok(())
@@ -221,7 +213,6 @@ mod tests {
         listener.bind(&SockAddr::unix(&path).unwrap()).unwrap();
         listener.listen(1).unwrap();
         let data = dir.path().join("data");
-        std::fs::create_dir_all(data.join("pictures")).unwrap();
         let app = std::thread::spawn(move || run(&path, &data).map_err(|err| err.to_string()));
         let (socket, _) = listener.accept().unwrap();
         socket
@@ -238,10 +229,6 @@ mod tests {
         loader.tell(&hello);
         let screen = loader.screen();
         assert_eq!(screen["title"], "Where are you?");
-        assert!(screen["picture"]
-            .as_str()
-            .unwrap()
-            .ends_with("001-zone.png"));
 
         // One that comes back sees it again.
         loader.tell(&hello);
