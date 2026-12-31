@@ -130,8 +130,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-ftp"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/ftp?tag=v0.3.1#41f5f94a3e5dcf5fd54e6811c3b62f4c2f9e1d12"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/ftp?tag=v0.3.2#6d8fb2f4eb88bf54869702e5796e6103df515a5e"
 dependencies = [
  "async-trait",
  "rustls",
@@ -144,8 +144,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-ftp-plugin"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/ftp?tag=v0.3.1#41f5f94a3e5dcf5fd54e6811c3b62f4c2f9e1d12"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/ftp?tag=v0.3.2#6d8fb2f4eb88bf54869702e5796e6103df515a5e"
 dependencies = [
  "adapter-ftp",
  "base64",
@@ -271,8 +271,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-sftp"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/sftp?tag=v0.3.1#74412cf58f01815b64b2fe8a1d66137554545859"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/sftp?tag=v0.3.2#00e9a4c2fd9f619a05b9836cfe3fb1f3b2bd76ba"
 dependencies = [
  "async-trait",
  "futures",
@@ -285,8 +285,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-sftp-plugin"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/sftp?tag=v0.3.1#74412cf58f01815b64b2fe8a1d66137554545859"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/sftp?tag=v0.3.2#00e9a4c2fd9f619a05b9836cfe3fb1f3b2bd76ba"
 dependencies = [
  "adapter-sftp",
  "base64",
@@ -354,8 +354,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-webdav"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/webdav?tag=v0.3.1#735d5663527c5ba35d12666e0564837f53081be1"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/webdav?tag=v0.3.2#b1148e212d60f2c430a2e23ff221257b7dd7ff13"
 dependencies = [
  "async-trait",
  "base64",
@@ -369,8 +369,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-webdav-plugin"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/webdav?tag=v0.3.1#735d5663527c5ba35d12666e0564837f53081be1"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/webdav?tag=v0.3.2#b1148e212d60f2c430a2e23ff221257b7dd7ff13"
 dependencies = [
  "adapter-webdav",
  "base64",
