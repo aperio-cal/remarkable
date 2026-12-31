@@ -29,9 +29,9 @@ jobs:
 
       - name: It starts here
         run: |
-          printf '1 berl\n2\n' | target/release/aperio --text data de | tee said.txt
+          printf '1 berl\n2\n2\n' | target/release/aperio --text data de | tee said.txt
           grep -q "Zeitzone: Europe/Berlin" said.txt
-          target/release/aperio --text data de < /dev/null | grep -q "Zeitzone: Europe/Berlin"
+          echo 2 | target/release/aperio --text data de | grep -q "Zeitzone: Europe/Berlin"
 
       - name: What it asks of the system
         run: |

@@ -225,12 +225,9 @@ fn all(settings: &Settings, words: &Words, screen: &mut Screen) {
     let label = "dialogs.tasks.showHiddenTaskListTargets.label";
     let on = settings.show_hidden_task_list_targets;
     switch(label, on, "showHiddenTaskListTargets", screen);
-    screen.body.push(Block::Row {
-        text: words.text(Setting::Lists.label()),
-        act: Act::OpenSetting {
-            setting: Setting::Lists,
-        },
-    });
+    let setting = Setting::Lists;
+    let label = words.text(setting.label());
+    screen.line(label, String::new(), Some(Act::OpenSetting { setting }));
 
     screen.heading(words.own("settings.here"), None);
     let zone = words.clock.name().to_owned();
