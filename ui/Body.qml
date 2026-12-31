@@ -160,7 +160,7 @@ Item {
 
     Component {
         id: grid
-        Grid {
+        Cells {
             block: parent.block
             onTapped: act => root.tapped(act)
         }
