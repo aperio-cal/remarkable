@@ -497,7 +497,7 @@ Item {
             const field = { kind: "field", id: "about", label: "About", value: "One", input: "long" };
             const button = { kind: "button", text: "Go", act: { do: "save" } };
             const adding = { kind: "field", id: "more", label: "More", value: "", input: "text", act: { do: "add" }, button: "Add" };
-            say({ name: "add", title: "Add", body: [adding] });
+            say({ name: "add", title: "Adding", body: [adding] });
             mouseClick(find(main, item => item.acceptableInput !== undefined));
             keyClick("a");
             mouseClick(textItem("Add").parent);

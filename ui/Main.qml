@@ -106,6 +106,12 @@ Rectangle {
             onTapped: act => root.tap(act)
         }
 
+        TextMetrics {
+            id: measure
+            font: title.font
+            text: title.text
+        }
+
         Words {
             id: title
             anchors {
@@ -115,7 +121,7 @@ Rectangle {
             // On a wide sheet the bar stands beside it.
             width: {
                 const room = (action.visible ? action.x : parent.width) - 24 - x;
-                return sheet.isTurned && bar.visible ? Math.min(implicitWidth, room * 0.5) : room;
+                return sheet.isTurned && bar.visible ? Math.min(Math.ceil(measure.advanceWidth) + 4, room * 0.5) : room;
             }
             height: Math.max(76, contentHeight)
             verticalAlignment: Text.AlignVCenter

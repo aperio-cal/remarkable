@@ -181,7 +181,11 @@ Item {
             }
             text: [chip.saysWhen ? when : "", chip.entry.title].filter(it => it).join(" ")
                 + (chip.saysMore ? chip.entry.detail : []).map(it => " · " + it).join("")
-            font { pixelSize: chip.isWide ? 24 : 21; strikeout: chip.entry.is_off }
+            // One line has room in the lowest of them.
+            font {
+                pixelSize: Math.max(12, Math.min(root.block.days.length === 1 ? 24 : 21, chip.height * 0.75))
+                strikeout: chip.entry.is_off
+            }
             lineHeight: 0.9
             wrapMode: Text.Wrap
             elide: Text.ElideRight
