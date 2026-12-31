@@ -105,6 +105,9 @@ Item {
             keyClick("r");
             keyClick(Qt.Key_Return);
             compare(lastSent(), { tapped: { act: { do: "find_zone" }, typed: { city: "ber" } } });
+            // The app made something else of it.
+            say({ name: "c", title: "C", body: [Object.assign({}, field, { value: "Berlin" })] });
+            compare(input().text, "Berlin");
             // Another screen begins anew.
             say({ name: "d", title: "D", body: [field] });
             compare(input().text, "");
@@ -120,7 +123,7 @@ Item {
             const screen = {
                 name: "g", title: "G", back: { text: "Back", act: { do: "back" } },
                 body: [
-                    { kind: "choice", label: "Which", options: [option("One", false), option("Two", true)] },
+                    { kind: "choice", label: "Which", several: false, options: [option("One", false), option("Two", true)] },
                     { kind: "switch", text: "On", on: true, act: act("Off") },
                     field("name", "text"), field("password", "secret"), field("port", "number"), button
                 ],
@@ -286,6 +289,106 @@ Item {
             compare(left("Under way"), left("Mine") - 148 + 36);
         }
 
+        function test_the_rest_of_a_task_opens_it() {
+            const open = { do: "open_task", task: "t" };
+            const press = { do: "press", task: "t" };
+            const task = Object.assign(entry("Mine"), { state: "open", press: press, act: open });
+            const save = { text: "Save", act: { do: "save" }, taken: false };
+            say({ name: "o", title: "O", action: save, body: [task] });
+            const count = loader().sent.length;
+            mouseClick(textItem("Mine"));
+            compare(lastSent().tapped.act, open);
+            mouseClick(find(main, item => item.progress === "open"));
+            compare(lastSent().tapped.act, press);
+            mouseClick(textItem("Save"));
+            compare(lastSent().tapped.act, { do: "save" });
+            // One tap does one thing.
+            compare(loader().sent.length, count + 3);
+        }
+
+        function test_values_are_chosen_elsewhere_and_days_by_their_place() {
+            const act = name => ({ do: "take", field: "day", value: name });
+            const cell = (text, more) => Object.assign(
+                { text: text, taken: false, is_today: false, is_faint: false }, more
+            );
+            const days = Array.from({ length: 14 }, (_, n) => cell("d" + n, { act: act(n) }));
+            say({ name: "p", title: "P", body: [
+                { kind: "line", label: "List", value: "Home", act: { do: "choose", field: "list" } },
+                { kind: "line", label: "Fixed", value: "Stays", hint: "It cannot move" },
+                { kind: "grid", label: "June", columns: 7, cells: [...days.slice(0, 7).map(day => cell("h" + day.text)), ...days] }
+            ] });
+            const count = loader().sent.length;
+            mouseClick(textItem("Stays"));
+            mouseClick(textItem("hd3"));
+            compare(loader().sent.length, count);
+            verify(textItem("It cannot move"));
+            mouseClick(textItem("Home"));
+            compare(lastSent().tapped.act, { do: "choose", field: "list" });
+            mouseClick(textItem("d9"));
+            compare(lastSent().tapped.act, act(9));
+            const place = text => textItem(text).parent.mapToItem(main, 0, 0);
+            compare(place("d9").x, place("hd2").x);
+            verify(place("d9").y > place("d2").y);
+        }
+
+        function test_options_stand_beside_each_other() {
+            const act = name => ({ do: "take_zone", zone: name });
+            const option = (text, more) => Object.assign({ text: text, taken: false, act: act(text) }, more);
+            const colours = [option("Red", { color: "#c0392b", taken: true }), option("Blue", { color: "#1f5fbf" })];
+            say({ name: "q", title: "Q", body: [
+                { kind: "choice", label: "Colour", several: false, options: colours },
+                { kind: "choice", label: "Days", several: true, options: [option("Mo", { taken: true }), option("Tu")] }
+            ] });
+            const top = text => textItem(text).mapToItem(main, 0, 0).y;
+            compare(top("Red"), top("Blue"));
+            verify(top("Mo") > top("Red"));
+            verify(textItem("Red").font.bold);
+            verify(!textItem("Tu").font.bold);
+            mouseClick(textItem("Tu"));
+            compare(lastSent().tapped.act, act("Tu"));
+        }
+
+        function test_a_long_text_has_lines() {
+            const field = { kind: "field", id: "about", label: "About", value: "One", input: "long" };
+            const button = { kind: "button", text: "Go", act: { do: "save" } };
+            say({ name: "r", title: "R", body: [field, button] });
+            const area = find(main, item => item.contentHeight !== undefined && item.wrapMode === TextEdit.Wrap && item.cursorPosition !== undefined && item.visible);
+            compare(area.text, "One");
+            mouseClick(area, area.width - 10, 10);
+            verify(area.activeFocus);
+            keyClick(Qt.Key_Return);
+            keyClick("t");
+            const height = area.height;
+            for (let n = 0; n < 8; n++)
+                keyClick(Qt.Key_Return);
+            // It grows with what is written, and what comes next makes room.
+            wait(50);
+            verify(area.height > height);
+            verify(textItem("Go").mapToItem(area, 0, 0).y > area.height);
+            mouseClick(textItem("Go"));
+            compare(lastSent().tapped.typed.about, "One\nt" + "\n".repeat(8));
+        }
+
+        function test_the_way_back_leads_to_the_page_one_was_on() {
+            const names = Array.from({ length: 40 }, (_, n) => row("Row " + n));
+            const list = { name: "s", title: "S", body: names };
+            const body = () => find(main, item => item.pageCount !== undefined);
+            say(list);
+            body().turn(1);
+            say({ name: "s/task", title: "Task", body: names });
+            compare(body().page, 0);
+            body().turn(2);
+            say({ name: "s/task/list", title: "List", body: [] });
+            say({ name: "s/task", title: "Task", body: names });
+            compare(body().page, 2);
+            say(list);
+            compare(body().page, 1);
+            // Whoever comes from elsewhere begins at the top.
+            say({ name: "t", title: "T", body: [] });
+            say(list);
+            compare(body().page, 0);
+        }
+
         function test_every_screen_of_the_app_is_drawn() {
             const lines = read(Qt.resolvedUrl("screens.jsonl")).split("\n").filter(line => line);
             verify(lines.length > 0);
@@ -295,7 +398,7 @@ Item {
                 say(screen);
                 verify(textItem(screen.title));
                 for (let page = 0; page < body.pageCount; page++) {
-                    const name = String(n + 1).padStart(2, "0") + "-" + screen.name + "-" + (page + 1);
+                    const name = String(n + 1).padStart(2, "0") + "-" + screen.name.split("/").join("-") + "-" + (page + 1);
                     grabImage(main).save("pictures/" + name + ".png");
                     body.turn(1);
                     wait(20);

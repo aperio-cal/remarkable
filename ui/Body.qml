@@ -100,8 +100,8 @@ Item {
                     readonly property var block: modelData
                     width: column.width
                     sourceComponent: ({
-                        text: text, heading: heading, entry: entry, field: field, choice: choice,
-                        switch: toggle, row: row, button: button
+                        text: text, heading: heading, entry: entry, field: field, line: line,
+                        choice: choice, grid: grid, switch: toggle, row: row, button: button
                     })[block.kind]
                 }
             }
@@ -147,6 +147,22 @@ Item {
                 else
                     root.typingIn("");
             }
+        }
+    }
+
+    Component {
+        id: line
+        Line {
+            block: parent.block
+            onTapped: act => root.tapped(act)
+        }
+    }
+
+    Component {
+        id: grid
+        Cells {
+            block: parent.block
+            onTapped: act => root.tapped(act)
         }
     }
 

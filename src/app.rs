@@ -19,10 +19,11 @@ use serde_json::{json, Value};
 
 use crate::calendar::Calendar;
 use crate::engine::{taken, Answer, Engine};
-use crate::errand::{Come, Errand};
+use crate::errand::{Come, Errand, Question};
 use crate::join::Join;
-use crate::screen::{Act, Back, Block, Input, Screen, Sent, Tab, Typed, View};
+use crate::screen::{Act, Back, Block, Icon, Input, Screen, Sent, Tab, Typed, View};
 use crate::sources::Sources;
+use crate::task_editor::TaskEditor;
 use crate::tasks::{self, Tasks};
 use crate::words::{own, Words};
 use crate::zone;
@@ -76,6 +77,8 @@ pub struct App {
     is_fetching: bool,
     /// What is under way.
     errand: Option<Errand>,
+    /// It asks before it leaves a form in which something would be lost.
+    leaving: Option<Question>,
     /// What came of the last tap, until the next one.
     pub(crate) notice: Option<String>,
 }
@@ -88,6 +91,8 @@ pub(crate) enum Place {
     },
     Calendar(Box<Calendar>),
     Tasks(Box<Tasks>),
+    /// A task is written.
+    Task(Box<TaskEditor>),
     /// The menu, and all there is before the calendar holds anything.
     Home,
     Sources,
@@ -127,6 +132,7 @@ impl App {
             is_settling: false,
             is_fetching: false,
             errand: None,
+            leaving: None,
             notice: None,
         }
     }
@@ -151,9 +157,8 @@ impl App {
             Sent::Tapped { .. } if self.is_running() => {}
             Sent::Tapped { act, typed } => {
                 self.notice = None;
-                if let Err(failure) = self.tapped(act, &typed) {
-                    self.notice = Some(self.words.say(&read_failed(&failure)));
-                }
+                let done = self.tapped(act, &typed);
+                self.say_unread(done);
             }
         }
     }
@@ -220,13 +225,22 @@ impl App {
     }
 
     fn tapped(&mut self, act: Act, typed: &Typed) -> Answer<()> {
-        if let Place::Join(join) = &mut self.place {
-            join.take(typed);
+        match &mut self.place {
+            Place::Join(join) => join.take(typed),
+            Place::Task(editor) => editor.take(typed, &self.words),
+            _ => {}
         }
+        // A screen that is opened from another one is named after it.
+        let from = match act {
+            Act::NewTask { .. } | Act::OpenTask { .. } => self.screen().name,
+            _ => String::new(),
+        };
         match (act, &self.engine, &mut self.place) {
             (Act::Answer { choice }, ..) => {
                 if let Some(errand) = self.errand.take() {
                     self.go_on(errand.answered(choice));
+                } else if self.leaving.take().is_some() && choice.is_some() {
+                    self.go_back();
                 }
             }
             (Act::ChangeZone, ..) => {
@@ -273,8 +287,53 @@ impl App {
                     });
                 }
             }
-            (Act::Back, _, Place::Home) if self.was_in_tasks => self.show_tasks()?,
-            (Act::Back, _, Place::Home) => self.show(self.looked_at.0, self.looked_at.1)?,
+            (Act::NewTask { day }, Some(engine), _) => {
+                let editor = TaskEditor::new(day, from, engine, &self.words)?;
+                self.place = Place::Task(Box::new(editor));
+            }
+            (Act::OpenTask { task: id }, Some(engine), place) => {
+                let shown = match place {
+                    Place::Calendar(calendar) => calendar.task(&id),
+                    Place::Tasks(tasks) => tasks.task(&id),
+                    _ => None,
+                };
+                let Some(task) = shown.cloned() else {
+                    return Ok(());
+                };
+                let editor = TaskEditor::of(task, from, engine, &self.words)?;
+                self.place = Place::Task(Box::new(editor));
+            }
+            (Act::Choose { field }, _, Place::Task(editor)) => {
+                match editor.missing(&field, &self.words) {
+                    Some(errand) => self.run(errand),
+                    None => editor.choose(field),
+                }
+            }
+            (Act::Turn { to }, _, Place::Task(editor)) => editor.turn(to),
+            (Act::Set { field, value }, Some(engine), Place::Task(editor)) => {
+                editor.set(&field, value, engine, &self.words)?;
+            }
+            (Act::Take { field, value }, Some(engine), Place::Task(editor)) => {
+                editor.set(&field, value, engine, &self.words)?;
+                editor.is_chosen();
+            }
+            (Act::Save, _, Place::Task(editor)) => {
+                let errand = editor.save(&self.words);
+                self.run(errand);
+            }
+            (Act::Delete, _, Place::Task(editor)) => {
+                let errand = editor.delete(&self.words);
+                self.run(errand);
+            }
+            (Act::Back, _, Place::Task(editor)) => {
+                if editor.is_chosen() {
+                } else if editor.is_changed() {
+                    self.leaving = Some(Question::to_discard());
+                } else {
+                    self.go_back();
+                }
+            }
+            (Act::Back, _, Place::Home) => self.go_back(),
             (Act::Back | Act::OpenMenu, ..) => self.place = Place::Home,
             (Act::OpenSources, ..) => self.place = Place::Sources,
             (Act::ShowSource { kind, id, shown }, Some(engine), _) => {
@@ -335,6 +394,15 @@ impl App {
         Ok(())
     }
 
+    /// To the calendar, or to the task list, whichever one was in.
+    pub(crate) fn go_back(&mut self) {
+        let shown = match self.was_in_tasks {
+            true => self.show_tasks(),
+            false => self.show(self.looked_at.0, self.looked_at.1),
+        };
+        self.say_unread(shown);
+    }
+
     /// The same where nobody tapped for it: what cannot be read is said under what is there.
     fn look_at(&mut self, view: View, day: Option<NaiveDate>) {
         let shown = self.show(view, day);
@@ -353,8 +421,12 @@ impl App {
 
     fn say_unread(&mut self, shown: Answer<()>) {
         if let Err(failure) = shown {
-            self.notice = Some(self.words.say(&read_failed(&failure)));
+            self.failed_to_read(&failure);
         }
+    }
+
+    pub(crate) fn failed_to_read(&mut self, failure: &Failure) {
+        self.notice = Some(self.words.say(&read_failed(failure)));
     }
 
     /// To the calendar of today, or to the first steps where there is nothing in it yet.
@@ -424,31 +496,37 @@ impl App {
     /// What is to be seen now.
     pub fn screen(&self) -> Screen {
         let question = self.errand.as_ref().and_then(|it| it.question.as_ref());
+        let question = question.or(self.leaving.as_ref());
         let or_why = |screen: Answer<Screen>| {
             screen.unwrap_or_else(|failure| self.failed(&self.words.say(&read_failed(&failure))))
         };
-        let mut screen = match (question, &self.place) {
-            (Some(question), _) => question.screen(&self.words),
-            (None, Place::Zone { query }) => self.zones(query),
-            (None, Place::Calendar(calendar)) => Screen {
+        let mut screen = match &self.place {
+            Place::Zone { query } => self.zones(query),
+            Place::Task(editor) => editor.screen(&self.words),
+            Place::Calendar(calendar) => Screen {
+                action: Some(self.new_task(calendar.new_on(self.words.today()))),
                 bar: vec![calendar.tabs(&self.words), self.views(Some(calendar.view))],
                 ..calendar.screen(self.is_fetching, &self.words)
             },
-            (None, Place::Tasks(tasks)) => Screen {
+            Place::Tasks(tasks) => Screen {
+                action: Some(self.new_task(None)),
                 bar: vec![tasks.tabs(&self.words), self.views(None)],
                 ..tasks.screen(self.is_fetching, &self.folded, &self.words)
             },
-            (None, Place::Home) => or_why(self.home()),
-            (None, Place::Sources) => Screen {
+            Place::Home => or_why(self.home()),
+            Place::Sources => Screen {
                 back: self.back(),
                 ..or_why(self.sources())
             },
-            (None, Place::Join(join)) => Screen {
+            Place::Join(join) => Screen {
                 back: self.back(),
                 ..join.screen(&self.words)
             },
-            (None, Place::Failed(reason)) => self.failed(reason),
+            Place::Failed(reason) => self.failed(reason),
         };
+        if let Some(question) = question {
+            screen = question.screen(&screen.name, &self.words);
+        }
         for block in &mut screen.body {
             if let Block::Entry(entry) = block {
                 if let Some(Act::Press { task }) = &entry.press {
@@ -461,6 +539,11 @@ impl App {
             _ => self.notice.clone(),
         };
         screen
+    }
+
+    fn new_task(&self, day: Option<NaiveDate>) -> Tab {
+        let text = self.words.text("toolbar.newTask");
+        Tab::new(text, Act::NewTask { day }).icon(Icon::New)
     }
 
     /// The way to everything one looks at. `seen` is the view of the calendar that is shown;
@@ -777,7 +860,7 @@ mod tests {
 
         // With it, it asks before it goes on. Whoever takes nothing is back at the form.
         let screen = second.type_and_tap(&[("passphrase", "sesame")], Act::Join);
-        assert_eq!(screen.name, "question");
+        assert_eq!(screen.name, "join/question");
         assert_eq!(screen.title, "Diesem Datensatz beitreten?");
         assert_eq!(second.tap(Act::Answer { choice: None }).name, "join");
         let screen = second.tap(Act::Join);

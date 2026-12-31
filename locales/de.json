@@ -37,5 +37,16 @@
   "tasks": {
     "for": "für {{names}}"
   },
+  "pick": {
+    "month": "{{month}} {{year}}",
+    "hour": "Stunde",
+    "minute": "Minute"
+  },
+  "task": {
+    "untilAdd": "Ende hinzufügen",
+    "untilClear": "Ende entfernen"
+  },
+  "saving": "Wird gespeichert …",
+  "deleting": "Wird gelöscht …",
   "alone": "{{it}}"
 }

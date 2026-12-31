@@ -104,9 +104,16 @@ impl Errand {
 }
 
 impl Question {
-    pub fn screen(&self, words: &Words) -> Screen {
+    /// Whether what was typed may go.
+    pub fn to_discard() -> Self {
+        let question = json!(cal_core::question::Sure::to_discard());
+        serde_json::from_value(question).expect("the core's questions are read so")
+    }
+
+    /// Asked on the screen `from`.
+    pub fn screen(&self, from: &str, words: &Words) -> Screen {
         let mut screen = Screen {
-            name: "question".into(),
+            name: format!("{from}/question"),
             title: words.say(&self.title),
             ..Screen::default()
         };

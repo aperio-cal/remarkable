@@ -1,4 +1,4 @@
-// One of several, under the name of what is chosen.
+// One of several, or any number of them, beside each other as far as there is room.
 
 import QtQuick
 
@@ -9,24 +9,32 @@ Column {
 
     signal tapped(var act)
 
-    bottomPadding: 28
+    topPadding: 16
+    bottomPadding: 12
 
     Text {
         width: parent.width
         text: root.block.label
-        font.pixelSize: 28
+        font.pixelSize: 26
         wrapMode: Text.Wrap
-        bottomPadding: 8
+        visible: text !== ""
     }
-    Repeater {
-        model: root.block.options
+    Flow {
+        width: parent.width
+        spacing: 12
 
-        Option {
-            required property var modelData
-            width: root.width
-            text: modelData.text
-            taken: modelData.taken
-            onTapped: root.tapped(modelData.act)
+        Repeater {
+            model: root.block.options
+
+            Option {
+                required property var modelData
+                width: Math.min(root.width, implicitWidth)
+                text: modelData.text
+                swatch: modelData.color ?? ""
+                taken: modelData.taken
+                isRound: !root.block.several
+                onTapped: root.tapped(modelData.act)
+            }
         }
     }
 }

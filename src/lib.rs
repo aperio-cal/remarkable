@@ -12,10 +12,12 @@ mod form;
 mod join;
 #[cfg(unix)]
 pub mod loader;
+mod pick;
 pub mod screen;
 mod secrets;
 mod shelf;
 mod sources;
+mod task_editor;
 mod tasks;
 pub mod text;
 mod words;

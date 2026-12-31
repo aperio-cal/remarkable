@@ -1,4 +1,4 @@
-// A line to type in, under its name.
+// To type in, under its name: a line, or as many as it takes.
 
 import QtQuick
 
@@ -8,6 +8,7 @@ Item {
     property var block
     property var typed
     property bool isTyping: false
+    readonly property bool isLong: block.input === "long"
 
     signal typingIn
     signal done
@@ -26,9 +27,31 @@ Item {
     Rectangle {
         id: frame
         anchors { left: parent.left; right: parent.right; top: name.bottom }
-        height: 96
+        height: root.isLong ? Math.max(240, area.contentHeight + 48) : 96
         radius: 12
-        border { width: input.activeFocus ? 5 : 3; color: "black" }
+        border { width: input.activeFocus || area.activeFocus ? 5 : 3; color: "black" }
+
+        TextEdit {
+            id: area
+            anchors { fill: parent; leftMargin: 28; rightMargin: 28; topMargin: 24 }
+            font.pixelSize: 34
+            wrapMode: TextEdit.Wrap
+            visible: root.isLong
+            text: root.isLong ? (root.typed[root.block.id] ?? root.block.value) : ""
+            focus: root.isLong && root.isTyping
+            onTextChanged: {
+                if (activeFocus)
+                    root.typed[root.block.id] = text;
+            }
+            onActiveFocusChanged: {
+                if (activeFocus)
+                    root.typingIn();
+            }
+            Component.onCompleted: {
+                if (root.isLong && root.isTyping)
+                    forceActiveFocus();
+            }
+        }
 
         TextInput {
             id: input
@@ -36,16 +59,18 @@ Item {
             verticalAlignment: TextInput.AlignVCenter
             font.pixelSize: 34
             clip: true
+            visible: !root.isLong
             text: root.typed[root.block.id] ?? root.block.value
             echoMode: root.block.input === "secret" ? TextInput.Password : TextInput.Normal
             inputMethodHints: ({
                 text: Qt.ImhNone,
+                long: Qt.ImhNone,
                 code: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText,
                 number: Qt.ImhDigitsOnly,
                 secret: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
             })[root.block.input]
             // A screen that is drawn anew has fields of its own.
-            focus: root.isTyping
+            focus: root.isTyping && !root.isLong
             onTextEdited: root.typed[root.block.id] = text
             onActiveFocusChanged: {
                 if (activeFocus)
@@ -58,7 +83,7 @@ Item {
                 root.done();
             }
             Component.onCompleted: {
-                if (root.isTyping)
+                if (root.isTyping && !root.isLong)
                     forceActiveFocus();
             }
         }

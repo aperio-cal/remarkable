@@ -6,8 +6,9 @@ use std::time::Duration;
 use cal_core::color::ShownColor;
 use cal_core::row_offers::{task_offers, TaskOffer, TaskRowFacts};
 use cal_core::settings::Settings;
+use cal_core::task_form::TaskListTakes;
 use cal_core::task_status::priority_i18n_key;
-use cal_core::{shown_color, ColorLabel, ColorSources, Section, Task, TaskStatus};
+use cal_core::{shown_color, ColorLabel, ColorLabelId, ColorSources, Section, Task, TaskStatus};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -24,7 +25,7 @@ pub(crate) struct Shelf {
     pub sources: Sources,
     pub settings: Settings,
     labels: Vec<ColorLabel>,
-    /// By their lists. Only of lists that have a task in one.
+    /// By their lists, as far as they were read.
     pub sections: HashMap<String, Vec<Section>>,
 }
 
@@ -38,29 +39,37 @@ impl Shelf {
         })
     }
 
-    /// Read the sections these tasks are in.
-    pub fn read_sections<'a>(
-        &mut self,
-        tasks: impl Iterator<Item = &'a Task>,
-        engine: &Engine,
-        words: &Words,
-    ) {
+    /// Read the sections of these lists.
+    pub fn read_sections(&mut self, lists: BTreeSet<String>, engine: &Engine, words: &Words) {
         #[derive(Deserialize)]
         struct Read {
             sections: Vec<Section>,
         }
-        let lists: BTreeSet<_> = tasks
-            .filter(|task| task.section_id.is_some())
-            .map(|task| task.list_id.clone())
-            .collect();
         let asked = lists
             .iter()
             .map(|list| json!({ "list_id": list, "language": words.language }));
         let read: Vec<Option<Read>> = engine.ask_each("list_sections", asked, SECTIONS_WITHIN);
         let read = lists.into_iter().zip(read);
-        self.sections = read
-            .filter_map(|(list, read)| Some((list, read?.sections)))
-            .collect();
+        let read = read.filter_map(|(list, read)| Some((list, read?.sections)));
+        self.sections.extend(read);
+    }
+
+    /// What a task list keeps of its tasks.
+    pub fn takes(&self, list: &str) -> Option<TaskListTakes> {
+        self.sources.list(list)?.takes.clone()
+    }
+
+    pub fn label(&self, id: &ColorLabelId) -> Option<&ColorLabel> {
+        self.labels.iter().find(|label| label.id == *id)
+    }
+
+    /// Those with a name, and `current`, which may be a colour alone.
+    pub fn labels_offered<'a>(
+        &'a self,
+        current: Option<&'a ColorLabelId>,
+    ) -> impl Iterator<Item = &'a ColorLabel> {
+        let labels = self.labels.iter();
+        labels.filter(move |label| !label.ad_hoc || Some(&label.id) == current)
     }
 
     pub fn color(&self, own: &ColorSources) -> Option<String> {
@@ -89,9 +98,9 @@ impl Shelf {
             is_only_to_read: list.is_some_and(|list| list.read_only),
             ..facts
         };
-        let press = || Act::Press {
-            task: task.id.clone(),
-        };
+        let id = || task.id.clone();
+        let offers = task_offers(facts);
+        let does = |offer, act| offers.contains(&offer).then_some(act);
         let priority = priority_i18n_key(task.priority, self.settings.priority_scale);
         let mut detail: Vec<_> = priority.map(|name| words.text(name)).into_iter().collect();
         detail.extend(words.waits(task.pending));
@@ -100,7 +109,8 @@ impl Shelf {
             detail,
             color: self.color(&own),
             state: Some(state),
-            press: task_offers(facts).contains(&TaskOffer::Toggle).then(press),
+            act: does(TaskOffer::Edit, Act::OpenTask { task: id() }),
+            press: does(TaskOffer::Toggle, Act::Press { task: id() }),
             is_off: matches!(state, TaskStatus::Completed | TaskStatus::Cancelled),
             ..Entry::default()
         }
@@ -112,6 +122,12 @@ impl Shelf {
             ..ColorSources::default()
         })
     }
+}
+
+/// The lists of these tasks that are in a section.
+pub(crate) fn with_sections<'a>(tasks: impl Iterator<Item = &'a Task>) -> BTreeSet<String> {
+    let tasks = tasks.filter(|task| task.section_id.is_some());
+    tasks.map(|task| task.list_id.clone()).collect()
 }
 
 /// What a calendar or a list gives to all that is in it.

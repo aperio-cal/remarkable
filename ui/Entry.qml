@@ -44,6 +44,10 @@ Item {
         anchors { left: stripe.right; leftMargin: 20; top: parent.top; topMargin: 20 }
         progress: root.entry.is_pressed ? "pressed" : (root.entry.state ?? "")
     }
+    TapHandler {
+        enabled: !!root.entry.act
+        onTapped: root.tapped(root.entry.act)
+    }
     // A finger needs more room than the box takes.
     Item {
         anchors { left: when.right; right: what.left; top: parent.top; bottom: parent.bottom }
@@ -51,6 +55,8 @@ Item {
 
         TapHandler {
             enabled: !!root.entry.press
+            // Not the rest of it as well.
+            gesturePolicy: TapHandler.ReleaseWithinBounds
             onTapped: root.tapped(root.entry.press)
         }
     }

@@ -37,29 +37,30 @@ fn tasks_are_grouped_folded_and_ticked_off() {
     assert_eq!(taken, ["Zustand", "Aufgaben"]);
     let lines = body(&screen);
     assert_eq!(lines[0], "1. # Heute (3) [-]");
-    assert!(lines[1].starts_with("2. [ ] Einkaufen (Zuhause · Geplant: "));
-    assert!(lines[2].starts_with("3. [/] Geschenk besorgen (Zuhause · Geplant: "));
-    assert_eq!(lines[3], "4. - [ ] Karte schreiben (Zuhause)");
-    assert_eq!(lines[4], "5. # Backlog (2) [-]");
-    assert_eq!(lines[5], "6. ## Zuhause (2) [-]");
+    // The box, then the rest of it.
+    assert!(lines[1].starts_with("2/3. [ ] Einkaufen (Zuhause · Geplant: "));
+    assert!(lines[2].starts_with("4/5. [/] Geschenk besorgen (Zuhause · Geplant: "));
+    assert_eq!(lines[3], "6/7. - [ ] Karte schreiben (Zuhause)");
+    assert_eq!(lines[4], "8. # Backlog (2) [-]");
+    assert_eq!(lines[5], "9. ## Zuhause (2) [-]");
     // The heading names the list, so the row does not.
-    assert_eq!(lines[6], "7. - [ ] Fenster putzen (hohe Priorität)");
-    assert_eq!(lines[8], "9. # Erledigt (1) [+]");
+    assert_eq!(lines[6], "10/11. - [ ] Fenster putzen (hohe Priorität)");
+    assert_eq!(lines[8], "14. # Erledigt (1) [+]");
     assert_eq!(lines.len(), 9);
 
     // It says so right away, and a second tap is the first again.
     let shopping = press(&screen, "Einkaufen");
     let screen = device.touch(shopping.clone());
-    assert!(body(&screen)[1].starts_with("2. [...] Einkaufen"));
+    assert!(body(&screen)[1].starts_with("2/3. [...] Einkaufen"));
     let screen = device.tap(shopping.clone());
     assert!(screen.notice.as_ref().unwrap().contains("Einkaufen"));
-    assert_eq!(body(&screen).last().unwrap(), "8. # Erledigt (2) [+]");
+    assert_eq!(body(&screen).last().unwrap(), "12. # Erledigt (2) [+]");
 
     // Unfolded it is there, and can be taken back.
     let screen = device.tap(heading(&screen, "Erledigt"));
-    assert!(body(&screen)[8].starts_with("9. [x] Einkaufen (Zuhause · Erledigt: "));
+    assert!(body(&screen)[8].starts_with("13/14. [x] Einkaufen (Zuhause · Erledigt: "));
     let screen = device.tap(shopping);
-    assert!(body(&screen)[1].starts_with("2. [ ] Einkaufen"));
+    assert!(body(&screen)[1].starts_with("2/3. [ ] Einkaufen"));
 
     // Another grouping is remembered, also by the menu.
     let by = TaskGroupBy::List;

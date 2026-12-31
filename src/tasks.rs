@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::engine::{Answer, Engine};
 use crate::screen::{Act, Block, Entry, Screen, Tab};
-use crate::shelf::Shelf;
+use crate::shelf::{with_sections, Shelf};
 use crate::words::{own, Words};
 
 /// Holds how the tasks are grouped on this tablet.
@@ -63,7 +63,7 @@ impl Tasks {
             let held: Vec<Task> = engine.ask("get_tasks", &json!({ "list_id": list }))?;
             tasks.extend(held);
         }
-        shelf.read_sections(tasks.iter(), engine, words);
+        shelf.read_sections(with_sections(tasks.iter()), engine, words);
         let own_people: HashMap<String, Option<TaskUser>> = engine.ask("own_people", &json!({}))?;
         let rows = group_tasks(&GroupingInput {
             tasks: tasks.iter().map(groupable).collect(),

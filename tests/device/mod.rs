@@ -1,12 +1,14 @@
 //! A tablet in Berlin with the sample on it, and somebody who taps.
 
+// Each test takes what it needs.
+#![allow(dead_code)]
+
 #[path = "../../examples/sample.rs"]
-#[allow(dead_code)]
 mod sample;
 
 use std::sync::mpsc::{channel, Receiver};
 
-use aperio_remarkable::screen::{Act, Screen, Sent};
+use aperio_remarkable::screen::{Act, Block, Cell, Screen, Sent};
 use aperio_remarkable::{text, App, News};
 use chrono::NaiveDate;
 
@@ -39,6 +41,17 @@ impl Device {
         (device, screen)
     }
 
+    /// Tap the thing that says `text`.
+    pub fn press(&mut self, text: &str) -> Screen {
+        self.type_and_press(&[], text)
+    }
+
+    pub fn type_and_press(&mut self, typed: &[(&str, &str)], text: &str) -> Screen {
+        let screen = self.app.screen();
+        let act = does(&screen, text).unwrap_or_else(|| panic!("{text}: {screen:?}"));
+        self.type_and_tap(typed, act)
+    }
+
     /// What is to be seen right after a tap.
     pub fn touch(&mut self, act: Act) -> Screen {
         let typed = Default::default();
@@ -48,12 +61,47 @@ impl Device {
 
     /// What is to be seen once all of it is through.
     pub fn tap(&mut self, act: Act) -> Screen {
-        self.touch(act);
+        self.type_and_tap(&[], act)
+    }
+
+    /// The same with these fields filled before.
+    pub fn type_and_tap(&mut self, typed: &[(&str, &str)], act: Act) -> Screen {
+        let typed = typed.iter().map(|(id, it)| ((*id).into(), (*it).into()));
+        let typed = typed.collect();
+        self.app.take(Sent::Tapped { act, typed });
         while self.app.is_busy() {
             self.app.hear(self.news.recv().unwrap());
         }
         self.app.screen()
     }
+}
+
+/// What a tap on the thing that says `text` does.
+fn does(screen: &Screen, text: &str) -> Option<Act> {
+    let tabs = screen.action.iter().chain(screen.bar.iter().flatten());
+    let mut tabs = tabs.filter(|tab| tab.text == text);
+    let tab = tabs.next().map(|tab| tab.act.clone());
+    let mut blocks = screen.body.iter().filter_map(|block| match block {
+        Block::Line { label, act, .. } if label == text => act.clone(),
+        Block::Entry(entry) if entry.title == text => entry.act.clone(),
+        Block::Row { text: it, act }
+        | Block::Button { text: it, act }
+        | Block::Switch { text: it, act, .. }
+            if it == text =>
+        {
+            Some(act.clone())
+        }
+        Block::Choice { options, .. } => {
+            let mut options = options.iter().filter(|option| option.text == text);
+            options.next().map(|option| option.act.clone())
+        }
+        Block::Grid { cells, .. } => {
+            let is_it = |cell: &&Cell| cell.text == text && !cell.is_faint;
+            cells.iter().find(is_it)?.act.clone()
+        }
+        _ => None,
+    });
+    tab.or_else(|| blocks.next())
 }
 
 /// Without the bar and what stands over it.
