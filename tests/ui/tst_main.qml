@@ -241,6 +241,20 @@ Item {
             verify(body.pageCount > 1);
             say({ name: "w", title: "W", body: rows(24) });
             verify(body.size < 1);
+            // Not every screen can be told by its height: these lines do not become fewer. It is tried
+            // once, and not again with each change.
+            say({ name: "x1", title: "X", body: rows(30) });
+            compare(body.size, 1);
+            verify(body.pageCount > 1);
+            const sizes = [];
+            const note = () => sizes.push(body.size);
+            body.sizeChanged.connect(note);
+            say({ name: "x1", title: "X", body: rows(29) });
+            body.sizeChanged.disconnect(note);
+            compare(sizes.length, 0);
+            // The arrows that turned the pages take no room from what comes after them.
+            say({ name: "x2", title: "X", body: rows(24) });
+            compare(body.pageCount, 1);
             say({ name: "x", title: "X", body: rows(2) });
             compare(body.size, 1);
             verify(!body.isNew);
@@ -303,6 +317,17 @@ Item {
             compare(lastSent().tapped.act, { do: "open_event", id: "Right" });
             mouseClick(textItem("Day 5"));
             compare(lastSent().tapped.act, { do: "show", view: "day", day: "5" });
+        }
+
+        function test_a_day_with_much_above_its_hours_keeps_them() {
+            const many = Array.from({ length: 40 }, (_, n) => Object.assign(entry("Task " + n), { from: undefined }));
+            const placed = { top: 0.5, height: 0.1, column: 0, columns: 1, entry: entry("Noon") };
+            const day = { text: "Mo 1", is_today: false, act: { do: "open_menu" }, above: many, within: [placed], below: [] };
+            say({ name: "full", title: "Full", body: [{ kind: "hours", hours: [{ text: "07:00", at: 0 }], days: [day] }] });
+            const chip = title => find(main, item => item.saysWhen !== undefined && item.entry.title === title);
+            verify(chip("Noon").height > 50);
+            const body = find(main, item => item.pageCount !== undefined);
+            verify(chip("Noon").mapToItem(body, 0, 0).y > chip("Task 39").mapToItem(body, 0, 0).y);
         }
 
         function test_a_sheet_that_is_held_sideways() {

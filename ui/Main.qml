@@ -84,7 +84,7 @@ Rectangle {
     Item {
         id: sheet
 
-        readonly property bool isTurned: !!root.screen && root.screen.is_turned
+        readonly property bool isTurned: !!(root.screen && root.screen.is_turned)
         readonly property int margin: 32
 
         anchors.centerIn: parent
@@ -148,8 +148,8 @@ Rectangle {
                 left: parent.left; right: parent.right; top: rule.bottom; bottom: notice.top
                 leftMargin: sheet.margin; rightMargin: sheet.margin; topMargin: 8
             }
-            // Without the arrows that turn the pages there is more room.
             whole: height + pages.height - pages.least
+            arrows: pages.most - pages.least
             typed: root.typed
             typing: root.typing
             onTapped: act => root.tap(act)

@@ -7,12 +7,13 @@ Item {
 
     property int page: 0
     property int count: 1
-    // How high it is with nothing to turn.
+    // How high it is with nothing to turn, and with something.
     readonly property int least: 16
+    readonly property int most: 96
 
     signal turned(int by)
 
-    height: count > 1 ? 96 : least
+    height: count > 1 ? most : least
     visible: count > 1
 
     component Turn: Item {

@@ -233,7 +233,7 @@ fn a_week_on_the_grid_of_hours() {
         [
             "- Besuch von Oma (2/3)",
             "- Ada Lovelace (34)",
-            "- Geschenk besorgen",
+            "09:00 Standup",
             "- + 2 weitere"
         ]
     );

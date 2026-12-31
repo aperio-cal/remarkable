@@ -426,7 +426,7 @@ impl EventEditor {
             value: self.guest.clone(),
             input: Input::Code,
             act: Some(set("guest", Value::Null)),
-            button: Some(text("add")),
+            button: Some(words.own("add")),
         });
         if self.found.is_empty() {
             return;

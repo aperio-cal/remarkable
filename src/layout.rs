@@ -159,10 +159,6 @@ impl Calendar {
                 }
             }
         }
-        let untimed = day.tasks.iter().filter(|task| task.time.is_none());
-        let untimed = untimed.map(|task| whole_day(self.entry(task, words)));
-        shown.above.extend(untimed);
-
         let spans = timed.iter().map(|(from, to, _)| GridItem::Span {
             start_min: *from,
             end_min: *to,
@@ -179,6 +175,10 @@ impl Calendar {
                 GridPlacement::In => within.push((from, to, entry)),
             }
         }
+        let untimed = day.tasks.iter().filter(|task| task.time.is_none());
+        let untimed = untimed.map(|task| whole_day(self.entry(task, words)));
+        shown.above.extend(untimed);
+
         // Beside each other also where only what they say needs the room.
         let (first, last) = (window.start_min, window.end_min);
         let spans = within.iter().map(|(from, to, _)| {

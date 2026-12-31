@@ -58,7 +58,7 @@ fn a_new_appointment_has_everything_that_was_chosen() {
 
     // Somebody by the address, and somebody by the name.
     device.press("Teilnehmer");
-    let add = "Teilnehmer hinzufügen";
+    let add = "Hinzufügen";
     let screen = device.type_and_press(&[("guest.0", "bob@example.com")], add);
     assert!(line(&screen, "bob@example.com").ends_with("entfernen"));
     let screen = device.type_and_press(&[("guest.1", "Nobody")], add);
@@ -151,7 +151,7 @@ fn a_change_goes_to_the_other_calendar() {
     device.press("Zahnarzt");
     device.press("Teilnehmer");
     let guest = [("guest.0", "bob@example.com")];
-    device.type_and_press(&guest, "Teilnehmer hinzufügen");
+    device.type_and_press(&guest, "Hinzufügen");
     let screen = save(&mut device, &[]);
     assert_eq!(screen.name, day.name);
     let said = screen.notice.unwrap();

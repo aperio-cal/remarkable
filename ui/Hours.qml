@@ -10,6 +10,9 @@ Item {
     readonly property bool isNarrow: wide < 150
     // How high one is that stands outside of the hours.
     readonly property int high: isNarrow ? 60 : 34
+    // Lower than this the hours could not be read.
+    readonly property real needed: grid.y + 560 + below
+    readonly property real below: most("below") * high + 8
 
     signal tapped(var act)
 
@@ -57,7 +60,7 @@ Item {
         x: 76
         y: names.height + root.most("above") * root.high + 8
         width: parent.width - x
-        height: parent.height - y - root.most("below") * root.high - 8
+        height: parent.height - y - root.below
 
         Repeater {
             model: root.block.hours
@@ -166,7 +169,8 @@ Item {
             anchors { left: stripe.right; leftMargin: 4; top: parent.top; topMargin: 5 }
             transformOrigin: Item.TopLeft
             scale: 0.6
-            progress: chip.entry.state ?? ""
+            // Between others there is only room for what it is called.
+            progress: chip.width < 90 ? "" : (chip.entry.state ?? "")
         }
         Words {
             id: title

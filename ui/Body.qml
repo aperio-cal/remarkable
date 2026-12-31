@@ -9,8 +9,10 @@ Item {
     property var blocks: []
     property var typed
     property string typing
-    // How high it is with nothing but one page.
+    // How high it is with nothing but one page, and how much of that the arrows take that turn
+    // several.
     property real whole: height
+    property real arrows: 0
     property int page: 0
     // Where each page begins. None begins within a block, unless that is longer than a page.
     property var begins: [0]
@@ -18,8 +20,11 @@ Item {
     // How large everything is drawn. Smaller than the least nobody could read it.
     property real size: 1
     readonly property real least: 0.78
-    // Whether the least was too large as well.
-    property bool isTooLong: false
+    // How high the blocks are at the least size, as a part of what they are at their own. At best
+    // their lines are longer by as much as they are lower.
+    property real gain: least * least
+    // How high they were at the least size, where that was too much as well.
+    property real tried: 0
     // Whether the blocks have their places. New ones all lie at the top at first.
     property bool isLaidOut: false
     // Whether it is still to be found out how large another screen is drawn.
@@ -30,9 +35,10 @@ Item {
 
     // `page`: of another screen. The same one stays on its page, and as large as it was.
     function show(blocks, page) {
-        isTooLong = false;
+        tried = 0;
         if (page !== undefined) {
             size = 1;
+            gain = least * least;
             isNew = blocks.length > 0;
         }
         root.blocks = blocks;
@@ -53,20 +59,21 @@ Item {
     function isSized() {
         const high = column.height;
         // Nothing moves while one types.
-        if (typing !== "" || isTooLong || high * size <= whole + 1)
+        if (typing !== "" || high * size <= whole + 1)
             return true;
         let next = least;
-        if (size === 1) {
+        if (size === least) {
+            tried = high * size;
+            next = 1;
+        } else if (size === 1) {
+            // Another try only where there is less of it.
+            if (tried > 0)
+                gain = tried / high;
+            if (high * gain > whole)
+                return true;
             // Lines only become fewer as there is more room beside each other.
             next = Math.max(least, Math.floor(whole / high * 100) / 100);
-            isTooLong = high * least * least > whole;
-        } else if (size === least) {
-            isTooLong = true;
         }
-        if (isTooLong)
-            next = 1;
-        if (next === size)
-            return true;
         isLaidOut = false;
         size = next;
         return false;
@@ -80,7 +87,8 @@ Item {
                 return;
         if (!isSized())
             return;
-        const room = height / size;
+        // Whatever there is now: the arrows come and go with what comes of this.
+        const room = (column.height * size <= whole + 1 ? whole : whole - arrows) / size;
         const all = [0];
         for (let n = 0; n < rows.count; n++) {
             const row = rows.itemAt(n);
@@ -229,7 +237,7 @@ Item {
         Hours {
             block: parent.block
             // What is left of the page. It is the last there is.
-            height: Math.max(600, root.whole - parent.y)
+            height: Math.max(needed, root.whole / root.size - parent.y)
             onTapped: act => root.tapped(act)
         }
     }
