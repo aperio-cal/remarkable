@@ -274,8 +274,11 @@ impl App {
             editor.take(typed, &self.words);
         }
         // The display is slow: who taps twice meant the screen before, and would open it twice.
-        let is_opening = matches!(act, Act::Choose { .. } | Act::OpenSetting { .. });
-        if is_opening && !self.screen().offers(&act) {
+        let is_once = matches!(
+            act,
+            Act::Choose { .. } | Act::OpenSetting { .. } | Act::TakeZone { .. }
+        );
+        if is_once && !self.screen().offers(&act) {
             return Ok(());
         }
         if self.is_for_the_form(&act)? {
@@ -318,15 +321,22 @@ impl App {
                 let query = typed.get(CITY).cloned().unwrap_or_default();
                 self.place = Place::Zone { query };
             }
-            (Act::TakeZone { zone }, engine, _) => {
-                let is_set_anew = engine.is_some();
-                match zone::keep(&self.dir, &zone) {
-                    Ok(()) => self.start(),
-                    Err(err) => self.place = Place::Failed(format!("{err:#}")),
+            (Act::TakeZone { zone }, None, _) => match zone::keep(&self.dir, &zone) {
+                Ok(()) => self.start(),
+                Err(err) => self.place = Place::Failed(format!("{err:#}")),
+            },
+            (Act::TakeZone { zone }, Some(_), _) => {
+                let kept = zone::keep(&self.dir, &zone);
+                if kept.is_ok() {
+                    // The way back leads where it did before.
+                    let was_in = (self.looked_at, self.was_in_tasks);
+                    self.start();
+                    (self.looked_at, self.was_in_tasks) = was_in;
                 }
-                if is_set_anew && self.engine.is_some() {
+                if self.engine.is_some() {
                     self.place = Place::Settings(Vec::new());
                 }
+                self.notice = kept.err().map(|err| format!("{err:#}"));
             }
             (Act::Show { view, day }, ..) => self.show(view, day)?,
             (Act::OpenTasks, ..) => self.show_tasks()?,
@@ -660,6 +670,8 @@ impl App {
             Ok(Some(engine))
         });
         self.is_settling = false;
+        // What the one before was still at is not heard of any more.
+        self.pressed.clear();
         match opened {
             Ok(Some(engine)) => {
                 engine.is_looked_at();
@@ -968,6 +980,8 @@ mod tests {
         assert!(rows(&screen)[0].0.starts_with("Berlin, Europa, UTC+0"));
         assert_eq!(rows(&screen)[0].1, &berlin);
 
+        // Two taps are one: the second one was meant for the same list.
+        first.tap(berlin.clone());
         let screen = first.tap(berlin);
         assert_eq!(screen.name, "home");
         assert_eq!(first.app.words.clock.name(), "Europe/Berlin");
@@ -981,12 +995,36 @@ mod tests {
         assert_eq!(first.tap(Act::ChangeZone).name, "settings/zone");
         assert_eq!(first.tap(Act::Back).name, "settings");
         assert_eq!(first.tap(Act::Back).name, "home");
-        first.tap(Act::ChangeZone);
-        let screen = first.tap(Act::TakeZone {
+        // What was tapped is not heard of again, and may be tapped anew.
+        first.app.pressed.insert("a task".into());
+        let auckland = Act::TakeZone {
             zone: "Pacific/Auckland".into(),
-        });
-        assert_eq!(screen.name, "settings");
+        };
+        let take = |device: &mut Device| {
+            device.app.take(Sent::Tapped {
+                act: Act::ChangeZone,
+                typed: Typed::new(),
+            });
+            let typed = [("city".to_owned(), "auckl".to_owned())].into();
+            let act = Act::FindZone;
+            device.app.take(Sent::Tapped { act, typed });
+            let (act, typed) = (auckland.clone(), Typed::new());
+            device.app.take(Sent::Tapped { act, typed });
+            device.app.screen()
+        };
+        assert_eq!(take(&mut first).name, "settings");
+        assert!(first.app.pressed.is_empty());
         assert_eq!(first.app.words.clock.name(), "Pacific/Auckland");
+
+        // One that cannot be kept is not taken, and says why.
+        let file = dir.path().join("zone");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let screen = take(&mut first);
+        assert_eq!(screen.name, "settings");
+        assert!(screen.notice.unwrap().starts_with("keep the time zone"));
+        std::fs::remove_dir(&file).unwrap();
+        take(&mut first);
         drop(first);
 
         // The next start knows it.

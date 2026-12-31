@@ -132,9 +132,25 @@ fn a_task_list_has_something_of_its_own() {
     assert!(is_on(&device.press(finished), finished));
     assert_eq!(device.tap(Act::Back).name, "settings/lists");
     assert_eq!(device.tap(Act::Back).name, "settings");
+}
 
-    // The time zone is this tablet's own, and the way back leads here.
+/// The time zone is this tablet's own.
+#[test]
+fn the_time_zone_leads_back_to_where_one_was() {
+    let (mut device, _) = Device::new(TODAY);
+    let tasks = device.tap(Act::OpenTasks).name;
+    device.tap(Act::OpenSettings);
     let zone = device.press("Zeitzone");
     assert_eq!(zone.name, "settings/zone");
     assert_eq!(device.tap(Act::Back).name, "settings");
+
+    // The app starts anew with it. The clock is one for all tests here, so it is the same one.
+    device.press("Zeitzone");
+    let found = device.type_and_tap(&[("city", "berl")], Act::FindZone);
+    let berlin = body(&found).pop().unwrap();
+    let settings = device.press(berlin.split_once(". ").unwrap().1);
+    assert_eq!(settings.name, "settings");
+    assert_eq!(value(&settings, "Zeitzone"), "Europe/Berlin");
+    assert_eq!(device.tap(Act::Back).name, "home");
+    assert_eq!(device.tap(Act::Back).name, tasks);
 }
