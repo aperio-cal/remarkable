@@ -201,7 +201,7 @@ Item {
             const body = find(main, item => item.pageCount !== undefined);
             const count = body.pageCount;
             body.turn(1);
-            say({ ...screen, notice: "It did not work" });
+            say(Object.assign({ notice: "It did not work" }, screen));
             verify(body.pageCount >= count);
             compare(body.page, 1);
         }
