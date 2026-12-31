@@ -106,7 +106,7 @@ impl Errand {
 impl Question {
     pub fn screen(&self, words: &Words) -> Screen {
         let mut screen = Screen {
-            name: "question",
+            name: "question".into(),
             title: words.say(&self.title),
             ..Screen::default()
         };

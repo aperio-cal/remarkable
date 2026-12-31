@@ -94,11 +94,18 @@ Rectangle {
         wrapMode: Text.Wrap
     }
 
+    Bar {
+        id: bar
+        anchors { left: parent.left; right: parent.right; top: title.bottom; topMargin: 16 }
+        tabs: root.screen ? (root.screen.bar ?? []) : []
+        onTapped: act => root.tap(act)
+    }
+
     Body {
         id: body
         anchors {
-            left: parent.left; right: parent.right; top: title.bottom; bottom: notice.top
-            leftMargin: 48; rightMargin: 48; topMargin: 32
+            left: parent.left; right: parent.right; top: bar.bottom; bottom: notice.top
+            leftMargin: 48; rightMargin: 48; topMargin: 16
         }
         typed: root.typed
         typing: root.typing

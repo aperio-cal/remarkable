@@ -3,6 +3,9 @@
 
 use std::collections::BTreeMap;
 
+use cal_core::visibility::SourceKind;
+use cal_core::TaskStatus;
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -10,11 +13,14 @@ use serde_json::Value;
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Screen {
     /// Which one it is. What was typed and the page stay while it is the same.
-    pub name: &'static str,
+    pub name: String,
     pub title: String,
     /// The way back, on a screen that has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub back: Option<Back>,
+    /// What is always in sight, beside each other.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bar: Vec<Tab>,
     pub body: Vec<Block>,
     /// What is going on or went wrong, in sight on every page.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -30,6 +36,24 @@ pub struct Back {
     pub act: Act,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Tab {
+    pub text: String,
+    pub act: Act,
+    /// It is what is shown.
+    pub taken: bool,
+    /// Drawn in place of the text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<Icon>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Icon {
+    Back,
+    Next,
+}
+
 /// One below the other.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -37,6 +61,14 @@ pub enum Block {
     Text {
         text: String,
     },
+    /// Names what is below it, and never stands alone at the end of a page.
+    Heading {
+        text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        act: Option<Act>,
+    },
+    /// An appointment or a task.
+    Entry(Entry),
     /// A line to type in. Its `id` names what is in it when something is tapped.
     Field {
         id: String,
@@ -79,6 +111,25 @@ pub struct Choice {
     pub act: Act,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Entry {
+    /// When it begins, or that it takes the whole day; empty for a task without a time.
+    pub from: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    pub title: String,
+    /// Where it is kept, and what else there is to say.
+    pub detail: String,
+    /// `#rrggbb`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// How far a task is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<TaskStatus>,
+    /// It does not take place, or is done: struck through.
+    pub is_off: bool,
+}
+
 /// What is typed into a field.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -96,6 +147,18 @@ pub enum Input {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Act {
+    /// The calendar: this view of this day, or of today.
+    Show { view: View, day: Option<NaiveDate> },
+    /// What is not looked at every day.
+    OpenMenu,
+    /// What of the calendars and lists is shown.
+    OpenSources,
+    /// Show it from now on, or hide it.
+    ShowSource {
+        kind: SourceKind,
+        id: String,
+        shown: bool,
+    },
     /// Look for time zones by what is typed.
     FindZone,
     /// The tablet is in this time zone.
@@ -116,6 +179,15 @@ pub enum Act {
     Answer { choice: Option<String> },
     /// To where one came from.
     Back,
+}
+
+/// How much of the calendar is seen at once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum View {
+    #[default]
+    Day,
+    Week,
 }
 
 /// What the interface sends.

@@ -9,17 +9,30 @@
     "title": "Dem Abgleich beitreten",
     "why": "Aperio holt Kalender, Aufgaben und Konten vom Abgleich deiner anderen Geräte. Gib denselben Ort und dieselbe Passphrase ein wie dort.",
     "where": "Ort des Datensatzes",
-    "signedOut": "Diese Konten brauchen noch eine Anmeldung: {{names}}."
+    "signedOut": "Diese Konten brauchen noch eine Anmeldung: {{names}}.",
+    "byAccount": "Auf dem Tablet noch nicht möglich: {{names}}."
   },
   "home": {
     "title": "Aperio",
     "empty": "Hier ist noch nichts eingerichtet. Wenn du Aperio schon auf einem anderen Gerät benutzt, tritt dem Abgleich bei.",
-    "holds": "{{calendars}} Kalender, {{lists}} Aufgabenlisten",
+    "holds": "Kalender: {{calendars}}, Aufgabenlisten: {{lists}}",
     "zone": "Zeitzone: {{zone}}",
-    "version": "Version {{version}}, Kern {{core}}"
+    "version": "Version {{version}}, Kern {{core}}",
+    "open": "Menü"
   },
   "failed": {
     "title": "Aperio konnte nicht starten"
   },
-  "back": "Zurück"
+  "back": "Zurück",
+  "calendar": {
+    "today": "Heute",
+    "cancelled": "abgesagt",
+    "due": "fällig"
+  },
+  "sources": {
+    "title": "Kalender und Aufgabenlisten",
+    "why": "Was du hier ausschaltest, zeigt nur dieses Tablet nicht mehr.",
+    "of": "{{account}}: {{kind}}"
+  },
+  "alone": "{{it}}"
 }

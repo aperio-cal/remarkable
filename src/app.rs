@@ -2,24 +2,31 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use aperio_host::{HostEvent, HostObserver};
 use cal_core::event_zone_form::{EdgePick, ZoneFormKind};
 use cal_core::failure_words::{read_failed, write_failed_said, Failure};
-use cal_core::message::{key, Message};
+use cal_core::message::Message;
 use cal_core::zone_list::{RegionName, ZoneRegion};
 use cal_core::zone_picker::{zone_picker, ZonesAsked};
 use cal_core::{CalendarZones, Zone};
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::calendar::Calendar;
 use crate::engine::{Answer, Engine};
 use crate::errand::{Come, Errand};
 use crate::join::Join;
-use crate::screen::{Act, Back, Block, Input, Screen, Sent, Typed};
-use crate::words::Words;
+use crate::screen::{Act, Back, Block, Input, Screen, Sent, Typed, View};
+use crate::sources::Sources;
+use crate::words::{own, Words};
 use crate::zone;
+
+/// How long it waits for more of the same before it draws what is new: much comes at once, and
+/// drawing is slow there.
+const SETTLES_WITHIN: Duration = Duration::from_secs(1);
 
 /// What the app is told from beside: whoever runs it hands it back with [`App::hear`].
 pub enum News {
@@ -27,6 +34,8 @@ pub enum News {
     Told(HostEvent),
     /// What was sent off is answered.
     Came(Answer<Value>),
+    /// What changed lately is to be read now.
+    Settled,
 }
 
 /// Takes the news, from any thread.
@@ -47,6 +56,12 @@ pub struct App {
     /// Opened once the time zone is known: the core asks for it as it starts.
     engine: Option<Engine>,
     pub(crate) place: Place,
+    /// What the calendar showed last; today where no day is named.
+    looked_at: (View, Option<NaiveDate>),
+    /// Something changed, and [`News::Settled`] is on its way.
+    is_settling: bool,
+    /// The accounts are being asked for what is new.
+    is_fetching: bool,
     /// What is under way.
     errand: Option<Errand>,
     /// What came of the last tap, until the next one.
@@ -59,7 +74,10 @@ pub(crate) enum Place {
     Zone {
         query: String,
     },
+    Calendar(Box<Calendar>),
+    /// The menu, and all there is before the calendar holds anything.
     Home,
+    Sources,
     Join(Box<Join>),
     /// It cannot start, for this reason.
     Failed(String),
@@ -82,6 +100,9 @@ impl App {
             words: Words::of(""),
             engine: None,
             place: Place::Home,
+            looked_at: Default::default(),
+            is_settling: false,
+            is_fetching: false,
             errand: None,
             notice: None,
         }
@@ -96,6 +117,9 @@ impl App {
                 self.words.clock = clock;
                 if self.engine.is_none() {
                     self.start();
+                } else if let Place::Calendar(_) = self.place {
+                    // It was closed, and is opened to see what is on today.
+                    self.look_at(self.looked_at.0, None);
                 }
             }
             // One thing after the other.
@@ -111,15 +135,39 @@ impl App {
 
     pub fn hear(&mut self, news: News) {
         match news {
-            News::Told(HostEvent::SyncStatus(news)) if !news.said.0.is_empty() => {
-                self.notice = Some(self.words.say(&news.said));
+            News::Told(event) => self.told(event),
+            News::Settled => {
+                self.is_settling = false;
+                if let Place::Calendar(_) = self.place {
+                    let (view, day) = self.looked_at;
+                    self.look_at(view, day);
+                }
             }
-            News::Told(_) => {}
             News::Came(answer) => {
                 if let Some(errand) = self.errand.take() {
                     self.go_on(errand.came(answer));
                 }
             }
+        }
+    }
+
+    fn told(&mut self, event: HostEvent) {
+        match event {
+            HostEvent::SyncStatus(news) if !news.said.0.is_empty() => {
+                self.notice = Some(self.words.say(&news.said));
+            }
+            HostEvent::RefreshFailures(said) if !said.0.is_empty() => {
+                self.notice = Some(self.words.say(&said));
+            }
+            HostEvent::CacheRefresh(status) => self.is_fetching = status.refreshing,
+            HostEvent::CacheUpdated(_) | HostEvent::Settings(_) | HostEvent::Upcoming => {
+                if let (false, Some(engine)) = (self.is_settling, &self.engine) {
+                    self.is_settling = true;
+                    let ear = self.ear.clone();
+                    engine.later(SETTLES_WITHIN, move || ear(News::Settled));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -159,7 +207,14 @@ impl App {
                 Ok(()) => self.start(),
                 Err(err) => self.place = Place::Failed(format!("{err:#}")),
             },
-            (Act::Back, ..) => self.place = Place::Home,
+            (Act::Show { view, day }, ..) => self.show(view, day)?,
+            (Act::Back, _, Place::Home) => self.show(self.looked_at.0, self.looked_at.1)?,
+            (Act::Back | Act::OpenMenu, ..) => self.place = Place::Home,
+            (Act::OpenSources, ..) => self.place = Place::Sources,
+            (Act::ShowSource { kind, id, shown }, Some(engine), _) => {
+                let shown = json!({ "kind": kind, "ids": [id], "shown": shown });
+                engine.ask::<Value>("show", &shown)?;
+            }
             (Act::OpenJoin, Some(engine), _) => {
                 self.place = Place::Join(Box::new(Join::open(engine, &self.words)?));
             }
@@ -187,6 +242,35 @@ impl App {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Read the calendar and go there.
+    fn show(&mut self, view: View, day: Option<NaiveDate>) -> Answer<()> {
+        let Some(engine) = &self.engine else {
+            return Ok(());
+        };
+        let day = day.unwrap_or_else(|| self.words.clock.wall(Utc::now()).date());
+        let calendar = Calendar::read(view, day, engine, &self.words)?;
+        self.looked_at = (view, Some(day));
+        self.place = Place::Calendar(Box::new(calendar));
+        Ok(())
+    }
+
+    /// The same where nobody tapped for it: what cannot be read is said under what is there.
+    fn look_at(&mut self, view: View, day: Option<NaiveDate>) {
+        if let Err(failure) = self.show(view, day) {
+            self.notice = Some(self.words.say(&read_failed(&failure)));
+        }
+    }
+
+    /// To the calendar of today, or to the first steps where there is nothing in it yet.
+    pub(crate) fn go_in(&mut self) {
+        self.place = Place::Home;
+        let Some(engine) = &self.engine else { return };
+        // Where it cannot say, the first steps cannot either, and tell why.
+        if let Ok(false) = engine.ask("is_fresh_instance", &json!({})) {
+            self.look_at(self.looked_at.0, None);
+        }
     }
 
     fn go_on(&mut self, come: Come) {
@@ -227,29 +311,37 @@ impl App {
             let engine = Engine::open(&self.dir, Arc::new(Listener(self.ear.clone())))?;
             Ok(Some(engine))
         });
-        self.place = match opened {
+        self.is_settling = false;
+        match opened {
             Ok(Some(engine)) => {
                 engine.is_looked_at();
                 self.engine = Some(engine);
-                Place::Home
+                self.go_in();
             }
-            Ok(None) => Place::Zone {
-                query: String::new(),
-            },
-            Err(err) => Place::Failed(format!("{err:#}")),
-        };
+            Ok(None) => {
+                self.place = Place::Zone {
+                    query: String::new(),
+                };
+            }
+            Err(err) => self.place = Place::Failed(format!("{err:#}")),
+        }
     }
 
     /// What is to be seen now.
     pub fn screen(&self) -> Screen {
         let question = self.errand.as_ref().and_then(|it| it.question.as_ref());
+        let or_why = |screen: Answer<Screen>| {
+            screen.unwrap_or_else(|failure| self.failed(&self.words.say(&read_failed(&failure))))
+        };
         let mut screen = match (question, &self.place) {
             (Some(question), _) => question.screen(&self.words),
             (None, Place::Zone { query }) => self.zones(query),
-            (None, Place::Home) => self.home().unwrap_or_else(|failure| {
-                let why = self.words.say(&read_failed(&failure));
-                self.failed(&why)
-            }),
+            (None, Place::Calendar(calendar)) => calendar.screen(self.is_fetching, &self.words),
+            (None, Place::Home) => or_why(self.home()),
+            (None, Place::Sources) => Screen {
+                back: self.back(),
+                ..or_why(self.sources())
+            },
             (None, Place::Join(join)) => Screen {
                 back: self.back(),
                 ..join.screen(&self.words)
@@ -289,7 +381,7 @@ impl App {
         });
         let found = zone_picker(&asked, query, regions.into()).expect("each region is named");
         let mut screen = Screen {
-            name: "zone",
+            name: "zone".into(),
             title: words.own("zone.title"),
             back: self.back(),
             ..Screen::default()
@@ -319,26 +411,35 @@ impl App {
         screen
     }
 
+    fn sources(&self) -> Answer<Screen> {
+        match &self.engine {
+            Some(engine) => Sources::read(engine, &self.words)?.screen(engine, &self.words),
+            None => Ok(Screen::default()),
+        }
+    }
+
     fn home(&self) -> Answer<Screen> {
         let words = &self.words;
         let mut screen = Screen {
-            name: "home",
+            name: "home".into(),
             title: words.own("home.title"),
             ..Screen::default()
         };
         if let Some(engine) = &self.engine {
             let sync: SyncPage = engine.ask("sync_page", &json!({ "lang": words.language }))?;
-            if engine.ask("is_fresh_instance", &json!({}))? {
+            let is_fresh = engine.ask("is_fresh_instance", &json!({}))?;
+            if is_fresh {
                 screen.text(words.own("home.empty"));
             } else {
+                screen.back = self.back();
                 let many = |name| -> Answer<u32> {
                     let rows: Vec<Value> = engine.ask(name, &json!({}))?;
                     Ok(rows.len().try_into().unwrap_or(u32::MAX))
                 };
-                let holds = key("home.holds")
+                let holds = own("home.holds")
                     .with("calendars", many("list_calendars")?)
                     .with("lists", many("list_task_lists")?);
-                screen.text(words.own_with(&holds.into()));
+                screen.text(words.say(&holds.into()));
                 screen.text(words.say(&sync.state));
                 screen.text(words.say(&sync.through.unwrap_or_default()));
             }
@@ -346,20 +447,23 @@ impl App {
                 Some(_) => screen.button(words.text("dialogs.settings.sync.syncNow"), Act::SyncNow),
                 None => screen.button(words.own("join.title"), Act::OpenJoin),
             }
+            if !is_fresh {
+                screen.button(words.own("sources.title"), Act::OpenSources);
+            }
         }
-        let zone = key("home.zone").with("zone", words.clock.name());
-        screen.text(words.own_with(&zone.into()));
+        let zone = own("home.zone").with("zone", words.clock.name());
+        screen.text(words.say(&zone.into()));
         screen.button(words.own("zone.change"), Act::ChangeZone);
-        let version = key("home.version")
+        let version = own("home.version")
             .with("version", env!("CARGO_PKG_VERSION"))
             .with("core", cal_core::VERSION);
-        screen.text(words.own_with(&version.into()));
+        screen.text(words.say(&version.into()));
         Ok(screen)
     }
 
     fn failed(&self, reason: &str) -> Screen {
         let mut screen = Screen {
-            name: "failed",
+            name: "failed".into(),
             title: self.words.own("failed.title"),
             ..Screen::default()
         };
@@ -441,7 +545,7 @@ mod tests {
         let mut first = Device::new(dir.path());
         let screen = first.app.screen();
         assert_eq!(
-            (screen.name, screen.title.as_str()),
+            (screen.name.as_str(), screen.title.as_str()),
             ("zone", "Wo bist du?")
         );
         assert_eq!(screen.back, None);
@@ -528,9 +632,10 @@ mod tests {
         let path = path.expect("a folder has a path");
         let typed = [(path.as_str(), place), ("passphrase", "sesame")];
         let screen = first.type_and_tap(&typed, Act::Join);
-        assert_eq!(screen.name, "home", "{screen:?}");
+        assert!(screen.name.starts_with("day-"), "{screen:?}");
         let begun = "Neuen Datensatz auf diesem Ziel angelegt.";
         assert_eq!(screen.notice.as_deref(), Some(begun));
+        assert_eq!(first.tap(Act::OpenMenu).name, "home");
         let screen = first.tap(Act::SyncNow);
         assert_eq!(screen.name, "home");
 
@@ -556,7 +661,7 @@ mod tests {
             _ => None,
         });
         let screen = second.tap(yes.expect("one can agree"));
-        assert_eq!(screen.name, "home");
+        assert!(screen.name.starts_with("day-"), "{screen:?}");
         let joined = "Dem Datensatz auf diesem Ziel beigetreten.";
         assert_eq!(screen.notice.as_deref(), Some(joined));
         second.app.leave();

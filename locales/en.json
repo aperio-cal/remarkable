@@ -9,17 +9,30 @@
     "title": "Join the sync",
     "why": "Aperio gets calendars, tasks and accounts from the sync of your other devices. Enter the same place and the same passphrase as there.",
     "where": "Where the dataset is",
-    "signedOut": "These accounts still need to be signed in to: {{names}}."
+    "signedOut": "These accounts still need to be signed in to: {{names}}.",
+    "byAccount": "Not possible on the tablet yet: {{names}}."
   },
   "home": {
     "title": "Aperio",
     "empty": "Nothing is set up here yet. If you already use Aperio on another device, join its sync.",
-    "holds": "{{calendars}} calendars, {{lists}} task lists",
+    "holds": "Calendars: {{calendars}}, task lists: {{lists}}",
     "zone": "Time zone: {{zone}}",
-    "version": "Version {{version}}, core {{core}}"
+    "version": "Version {{version}}, core {{core}}",
+    "open": "Menu"
   },
   "failed": {
     "title": "Aperio could not start"
   },
-  "back": "Back"
+  "back": "Back",
+  "calendar": {
+    "today": "Today",
+    "cancelled": "cancelled",
+    "due": "due"
+  },
+  "sources": {
+    "title": "Calendars and task lists",
+    "why": "What you switch off here is hidden on this tablet only.",
+    "of": "{{account}}: {{kind}}"
+  },
+  "alone": "{{it}}"
 }
