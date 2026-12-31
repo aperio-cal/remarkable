@@ -1,15 +1,59 @@
-//! A day, or a time of day. Both are tapped, as typing is slow on this display.
+//! What is chosen on a screen of its own: a day, a time of day, a time zone. As much as can be is
+//! tapped, as typing is slow on this display.
 
+use cal_core::event_zone_form::EdgePick;
 use cal_core::message::{key, Slot};
 use cal_core::view_days::{day_offers, other_period, view_days, DatedView};
+use cal_core::zone_list::{RegionName, ZoneRegion};
+use cal_core::zone_picker::{zone_picker, ZonesAsked};
 use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
 use serde_json::{json, Value};
 
-use crate::screen::{Act, Block, Cell, Icon, Screen, Tab};
+use crate::screen::{Act, Block, Cell, Icon, Input, Screen, Tab};
 use crate::words::{own, Words};
 
 const HOURS_BESIDE: usize = 6;
 const DAYS_BESIDE: usize = 7;
+
+/// The field a city is typed into.
+pub(crate) const CITY: &str = "city";
+
+/// The fields whose values are being chosen, the innermost last.
+#[derive(Default)]
+pub(crate) struct Choosing(Vec<Chosen>);
+
+pub(crate) struct Chosen {
+    pub field: String,
+    /// The month that is looked at, where it is a day.
+    pub month: NaiveDate,
+}
+
+impl Choosing {
+    pub fn open(&mut self, field: String, month: NaiveDate) {
+        self.0.push(Chosen { field, month });
+    }
+
+    /// Whether something was being chosen, which it is not any more.
+    pub fn close(&mut self) -> bool {
+        self.0.pop().is_some()
+    }
+
+    pub fn turn(&mut self, to: NaiveDate) {
+        if let Some(chosen) = self.0.last_mut() {
+            chosen.month = to;
+        }
+    }
+
+    pub fn current(&self) -> Option<&Chosen> {
+        self.0.last()
+    }
+
+    /// What the screen is called that was opened from the one called `whole`.
+    pub fn name(&self, whole: String) -> String {
+        let fields = self.0.iter();
+        fields.fold(whole, |name, chosen| format!("{name}/{}", chosen.field))
+    }
+}
 
 /// How the calendar stands on this tablet.
 #[derive(Clone, Copy)]
@@ -124,6 +168,43 @@ impl Around {
             columns,
             cells: minutes.collect(),
         });
+    }
+}
+
+/// The time zones that `city` finds, with the field for it. `take`: what choosing one does, for
+/// those that are offered.
+pub(crate) fn zones(
+    asked: &ZonesAsked,
+    city: &str,
+    take: impl Fn(EdgePick) -> Option<Act>,
+    words: &Words,
+    screen: &mut Screen,
+) {
+    let regions = ZoneRegion::ALL.map(|region| RegionName {
+        region,
+        name: words.text(&format!("dialogs.seriesTimeZone.region.{}", region.word())),
+    });
+    let found = zone_picker(asked, city, regions.into()).expect("each region is named");
+    screen.body.push(Block::Field {
+        id: CITY.into(),
+        label: words.own("zone.search"),
+        hint: None,
+        value: city.to_owned(),
+        input: Input::Text,
+        act: Some(Act::FindZone),
+    });
+    let rows = found.rows.into_iter().filter_map(|row| {
+        let text = words.say(&row.text);
+        match row.can_be_chosen {
+            true => take(row.pick).map(|act| Block::Row { text, act }),
+            // With the reason.
+            false => Some(Block::Text { text }),
+        }
+    });
+    let before = screen.body.len();
+    screen.body.extend(rows);
+    if screen.body.len() == before {
+        screen.text(words.say(&found.count));
     }
 }
 

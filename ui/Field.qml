@@ -21,6 +21,8 @@ Item {
         text: root.block.label
         font.pixelSize: 28
         wrapMode: Text.Wrap
+        // Apart from what stands above it.
+        topPadding: 16
         bottomPadding: 8
     }
 

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use cal_core::task_grouping::TaskGroupBy;
 use cal_core::visibility::SourceKind;
 use cal_core::TaskStatus;
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -219,6 +219,15 @@ pub enum Act {
     NewTask { day: Option<NaiveDate> },
     /// Look at this task, and change it.
     OpenTask { task: String },
+    /// Write a new appointment, for this day.
+    NewEvent { day: Option<NaiveDate> },
+    /// Look at this appointment, and change it.
+    OpenEvent {
+        id: String,
+        calendar: String,
+        /// When it takes place, where it is one of a series, or a birthday.
+        at: Option<DateTime<Utc>>,
+    },
     /// To where the value of this field is chosen.
     Choose { field: String },
     /// Show the month this day is in.
@@ -233,7 +242,7 @@ pub enum Act {
         id: String,
         shown: bool,
     },
-    /// Look for time zones by what is typed.
+    /// Look for time zones by the city that is typed.
     FindZone,
     /// The tablet is in this time zone.
     TakeZone { zone: String },

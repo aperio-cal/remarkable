@@ -2,31 +2,43 @@
 //! (`cal_core::question`).
 
 use cal_core::message::Message;
+use cal_core::question::{Answers, Said};
 use serde::Deserialize;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::app::App;
 use crate::engine::{taken, Answer};
 use crate::screen::{Act, Screen};
 use crate::words::Words;
 
+type Through = fn(&mut App, Answer<Value>);
+
 pub(crate) struct Errand {
     pub call: &'static str,
-    pub arguments: Value,
+    arguments: Value,
     /// What is shown while it runs.
     pub busy: String,
     /// What to do with its answer.
-    pub through: fn(&mut App, Answer<Value>),
-    /// It asks: what was answered so far, and whether nothing is left to ask.
-    pub said: Option<(Map<String, Value>, bool)>,
+    through: Through,
+    asks: Option<Asks>,
     /// What it wants to know now. Without a question it runs.
     pub question: Option<Question>,
 }
 
-/// How far it has come (`cal_core::question::Step`).
+/// It may have to ask.
+#[derive(Default)]
+struct Asks {
+    said: Said,
+    /// The argument the answers are a part of; without one they are an argument themselves.
+    within: Option<&'static str>,
+    /// It goes on as well where its question is left without an answer.
+    goes_on: bool,
+}
+
+/// How far something has come (`cal_core::question::Step`).
 #[derive(Deserialize)]
 #[serde(tag = "step", rename_all = "snake_case")]
-enum Step {
+pub(crate) enum Step {
     Ask(Question),
     Ready,
     Refused { why: Message },
@@ -36,12 +48,13 @@ enum Step {
 /// A question, as much as is shown of it.
 #[derive(Deserialize)]
 pub(crate) struct Question {
-    id: String,
+    pub id: String,
     title: Message,
     text: Message,
     choices: Vec<Choice>,
     leave: Option<Message>,
-    left: Option<Message>,
+    /// What is said once it was left without an answer.
+    pub left: Option<Message>,
 }
 
 #[derive(Deserialize)]
@@ -56,21 +69,69 @@ pub(crate) enum Come {
     On(Errand),
     /// It stopped before it did anything, for this reason.
     Stopped(Message),
-    Through(fn(&mut App, Answer<Value>), Answer<Value>),
+    Through(Through, Answer<Value>),
 }
 
 impl Errand {
+    pub fn new(call: &'static str, arguments: Value, busy: String, through: Through) -> Self {
+        Self {
+            call,
+            arguments,
+            busy,
+            through,
+            asks: None,
+            question: None,
+        }
+    }
+
+    /// It may have to ask before it goes on.
+    pub fn asks(self) -> Self {
+        let asks = Some(Asks::default());
+        Self { asks, ..self }
+    }
+
+    /// The same, where the answers are a part of the argument `within`.
+    pub fn asks_in(self, within: &'static str) -> Self {
+        let asks = Asks {
+            within: Some(within),
+            ..Asks::default()
+        };
+        Self {
+            asks: Some(asks),
+            ..self
+        }
+    }
+
+    /// It begins with this question. `goes_on`: also where that is left without an answer.
+    pub fn begins_with(self, question: Question, goes_on: bool) -> Self {
+        let asks = Asks {
+            goes_on,
+            ..self.asks.unwrap_or_default()
+        };
+        Self {
+            asks: Some(asks),
+            question: Some(question),
+            ..self
+        }
+    }
+
     pub fn arguments(&self) -> Value {
         let mut arguments = self.arguments.clone();
-        if let Some((answers, go)) = &self.said {
-            arguments["said"] = json!({ "answers": answers, "go": go });
+        if let Some(Asks { said, within, .. }) = &self.asks {
+            let Said { answers, go } = said;
+            let at = match within {
+                Some(within) => &mut arguments[*within],
+                None => &mut arguments["said"],
+            };
+            at["answers"] = json!(answers);
+            at["go"] = json!(go);
         }
         arguments
     }
 
     /// Its call answered.
     pub fn came(mut self, answer: Answer<Value>) -> Come {
-        let Some((_, go)) = &mut self.said else {
+        let Some(asks) = &mut self.asks else {
             return Come::Through(self.through, answer);
         };
         match answer.and_then(taken) {
@@ -79,7 +140,7 @@ impl Errand {
                 Come::On(self)
             }
             Ok(Step::Ready) => {
-                *go = true;
+                asks.said.go = true;
                 Come::On(self)
             }
             Ok(Step::Refused { why }) => Come::Stopped(why),
@@ -90,24 +151,29 @@ impl Errand {
 
     /// The open question is answered with `choice`, or left with `None`.
     pub fn answered(mut self, choice: Option<String>) -> Come {
-        let (Some(question), Some((answers, _))) = (self.question.take(), &mut self.said) else {
+        let (Some(question), Some(asks)) = (self.question.take(), &mut self.asks) else {
             return Come::On(self);
         };
+        let goes_on = std::mem::take(&mut asks.goes_on);
         match choice {
             Some(choice) => {
-                answers.insert(question.id, choice.into());
+                asks.said.answers.insert(question.id, choice);
                 Come::On(self)
             }
+            None if goes_on => Come::On(self),
             None => Come::Stopped(question.left.unwrap_or_default()),
         }
     }
 }
 
 impl Question {
+    pub fn of(question: &cal_core::question::Question) -> Self {
+        serde_json::from_value(json!(question)).expect("the core's questions are read so")
+    }
+
     /// Whether what was typed may go.
     pub fn to_discard() -> Self {
-        let question = json!(cal_core::question::Sure::to_discard());
-        serde_json::from_value(question).expect("the core's questions are read so")
+        Self::of(&cal_core::question::Sure::to_discard())
     }
 
     /// Asked on the screen `from`.
@@ -131,4 +197,10 @@ impl Question {
         screen.button(leave, Act::Answer { choice: None });
         screen
     }
+}
+
+/// Whether somebody is sure that what was typed may go.
+pub(crate) fn is_sure(answers: &Answers) -> bool {
+    use cal_core::question::{Choices, Sure};
+    Sure::answered(answers).is_some()
 }

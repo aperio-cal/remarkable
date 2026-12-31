@@ -9,19 +9,22 @@ use aperio_host::{HostEvent, HostObserver};
 use cal_core::event_zone_form::{EdgePick, ZoneFormKind};
 use cal_core::failure_words::{read_failed, write_failed_said, Failure};
 use cal_core::message::Message;
+use cal_core::question::{Answers, Said};
 use cal_core::task_grouping::TaskGroupBy;
-use cal_core::zone_list::{RegionName, ZoneRegion};
-use cal_core::zone_picker::{zone_picker, ZonesAsked};
+use cal_core::zone_picker::ZonesAsked;
 use cal_core::{CalendarZones, Zone};
 use chrono::{NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::calendar::Calendar;
+use crate::editor::{Editor, Turned};
 use crate::engine::{taken, Answer, Engine};
-use crate::errand::{Come, Errand, Question};
+use crate::errand::{is_sure, Come, Errand, Question, Step};
+use crate::event_editor::{self, Birthday, EventEditor};
 use crate::join::Join;
-use crate::screen::{Act, Back, Block, Icon, Input, Screen, Sent, Tab, Typed, View};
+use crate::pick::{self, CITY};
+use crate::screen::{Act, Back, Block, Icon, Screen, Sent, Tab, Typed, View};
 use crate::sources::Sources;
 use crate::task_editor::TaskEditor;
 use crate::tasks::{self, Tasks};
@@ -77,8 +80,10 @@ pub struct App {
     is_fetching: bool,
     /// What is under way.
     errand: Option<Errand>,
-    /// It asks before it leaves a form in which something would be lost.
-    leaving: Option<Question>,
+    /// It asks before it does what was tapped, and does that with the answer.
+    asking: Option<(Question, Act)>,
+    /// What was answered to it so far.
+    answers: Answers,
     /// What came of the last tap, until the next one.
     pub(crate) notice: Option<String>,
 }
@@ -93,12 +98,25 @@ pub(crate) enum Place {
     Tasks(Box<Tasks>),
     /// A task is written.
     Task(Box<TaskEditor>),
+    /// An appointment is written.
+    Event(Box<EventEditor>),
+    Birthday(Box<Birthday>),
     /// The menu, and all there is before the calendar holds anything.
     Home,
     Sources,
     Join(Box<Join>),
     /// It cannot start, for this reason.
     Failed(String),
+}
+
+impl Place {
+    fn editor(&mut self) -> Option<&mut dyn Editor> {
+        match self {
+            Self::Task(editor) => Some(editor.as_mut()),
+            Self::Event(editor) => Some(editor.as_mut()),
+            _ => None,
+        }
+    }
 }
 
 /// What became of something done with a task (`host_core::task_actions::TaskDone`).
@@ -132,7 +150,8 @@ impl App {
             is_settling: false,
             is_fetching: false,
             errand: None,
-            leaving: None,
+            asking: None,
+            answers: Answers::new(),
             notice: None,
         }
     }
@@ -157,6 +176,10 @@ impl App {
             Sent::Tapped { .. } if self.is_running() => {}
             Sent::Tapped { act, typed } => {
                 self.notice = None;
+                if !matches!(act, Act::Answer { .. }) {
+                    self.asking = None;
+                    self.answers.clear();
+                }
                 let done = self.tapped(act, &typed);
                 self.say_unread(done);
             }
@@ -225,22 +248,40 @@ impl App {
     }
 
     fn tapped(&mut self, act: Act, typed: &Typed) -> Answer<()> {
-        match &mut self.place {
-            Place::Join(join) => join.take(typed),
-            Place::Task(editor) => editor.take(typed, &self.words),
-            _ => {}
+        if let Place::Join(join) = &mut self.place {
+            join.take(typed);
+        } else if let Some(editor) = self.place.editor() {
+            editor.take(typed, &self.words);
         }
-        // A screen that is opened from another one is named after it.
-        let from = match act {
-            Act::NewTask { .. } | Act::OpenTask { .. } => self.screen().name,
-            _ => String::new(),
+        if self.is_for_the_form(&act)? {
+            return Ok(());
+        }
+        // A screen that is opened from another one is named after it. What becomes something else
+        // while it is new keeps its title.
+        let is_opened = matches!(
+            act,
+            Act::NewTask { .. }
+                | Act::OpenTask { .. }
+                | Act::NewEvent { .. }
+                | Act::OpenEvent { .. }
+        );
+        let (from, title) = match self.place.editor() {
+            Some(editor) => (editor.from().to_owned(), editor.title().to_owned()),
+            None if is_opened => (self.screen().name, String::new()),
+            None => Default::default(),
         };
         match (act, &self.engine, &mut self.place) {
             (Act::Answer { choice }, ..) => {
                 if let Some(errand) = self.errand.take() {
                     self.go_on(errand.answered(choice));
-                } else if self.leaving.take().is_some() && choice.is_some() {
-                    self.go_back();
+                } else if let Some((question, act)) = self.asking.take() {
+                    let Some(choice) = choice else {
+                        self.answers.clear();
+                        self.say(&question.left.unwrap_or_default());
+                        return Ok(());
+                    };
+                    self.answers.insert(question.id, choice);
+                    self.tapped(act, &Typed::new())?;
                 }
             }
             (Act::ChangeZone, ..) => {
@@ -249,7 +290,7 @@ impl App {
                 };
             }
             (Act::FindZone, ..) => {
-                let query = typed.get("city").cloned().unwrap_or_default();
+                let query = typed.get(CITY).cloned().unwrap_or_default();
                 self.place = Place::Zone { query };
             }
             (Act::TakeZone { zone }, ..) => match zone::keep(&self.dir, &zone) {
@@ -288,8 +329,16 @@ impl App {
                 }
             }
             (Act::NewTask { day }, Some(engine), _) => {
-                let editor = TaskEditor::new(day, from, engine, &self.words)?;
+                let editor = TaskEditor::new(day, title, from, engine, &self.words)?;
                 self.place = Place::Task(Box::new(editor));
+            }
+            (Act::NewEvent { day }, ..) => {
+                let new = json!({ "opens": "new", "day": day, "title": title });
+                self.open_event(new, from, Act::NewEvent { day })?;
+            }
+            (Act::OpenEvent { id, calendar, at }, ..) => {
+                let row = json!({ "opens": "row", "id": id, "calendar_id": calendar, "at": at });
+                self.open_event(row, from, Act::OpenEvent { id, calendar, at })?;
             }
             (Act::OpenTask { task: id }, Some(engine), place) => {
                 let shown = match place {
@@ -303,37 +352,7 @@ impl App {
                 let editor = TaskEditor::of(task, from, engine, &self.words)?;
                 self.place = Place::Task(Box::new(editor));
             }
-            (Act::Choose { field }, _, Place::Task(editor)) => {
-                match editor.missing(&field, &self.words) {
-                    Some(errand) => self.run(errand),
-                    None => editor.choose(field),
-                }
-            }
-            (Act::Turn { to }, _, Place::Task(editor)) => editor.turn(to),
-            (Act::Set { field, value }, Some(engine), Place::Task(editor)) => {
-                editor.set(&field, value, engine, &self.words)?;
-            }
-            (Act::Take { field, value }, Some(engine), Place::Task(editor)) => {
-                editor.set(&field, value, engine, &self.words)?;
-                editor.is_chosen();
-            }
-            (Act::Save, _, Place::Task(editor)) => {
-                let errand = editor.save(&self.words);
-                self.run(errand);
-            }
-            (Act::Delete, _, Place::Task(editor)) => {
-                let errand = editor.delete(&self.words);
-                self.run(errand);
-            }
-            (Act::Back, _, Place::Task(editor)) => {
-                if editor.is_chosen() {
-                } else if editor.is_changed() {
-                    self.leaving = Some(Question::to_discard());
-                } else {
-                    self.go_back();
-                }
-            }
-            (Act::Back, _, Place::Home) => self.go_back(),
+            (Act::Back, _, Place::Home | Place::Birthday(_)) => self.go_back(),
             (Act::Back | Act::OpenMenu, ..) => self.place = Place::Home,
             (Act::OpenSources, ..) => self.place = Place::Sources,
             (Act::ShowSource { kind, id, shown }, Some(engine), _) => {
@@ -351,22 +370,116 @@ impl App {
                 let errand = join.errand(&self.words);
                 self.run(errand);
             }
-            (Act::SyncNow, ..) => self.run(Errand {
-                call: "sync_now",
-                arguments: json!({ "trigger": "manual" }),
-                busy: self.words.text("dialogs.settings.sync.syncing"),
-                through: |app, answer| {
+            (Act::SyncNow, ..) => {
+                let by_you = json!({ "trigger": "manual" });
+                let busy = self.words.text("dialogs.settings.sync.syncing");
+                let then = |app: &mut App, answer: Answer<Value>| {
                     if let Err(failure) = answer {
                         app.failed_to_write(&failure);
                     }
-                },
-                said: None,
-                question: None,
-            }),
+                };
+                self.run(Errand::new("sync_now", by_you, busy, then));
+            }
             // From a screen that is not there any more.
             _ => {}
         }
         Ok(())
+    }
+
+    /// Whether `act` is one for the form that is open, which has done it then.
+    fn is_for_the_form(&mut self, act: &Act) -> Answer<bool> {
+        let words = &self.words;
+        let is_one_already = match &self.place {
+            Place::Task(_) => matches!(act, Act::NewTask { .. }),
+            _ => matches!(act, Act::NewEvent { .. }),
+        };
+        let (Some(engine), Some(editor)) = (&self.engine, self.place.editor()) else {
+            return Ok(false);
+        };
+        match act {
+            _ if is_one_already => {}
+            Act::NewTask { .. } | Act::NewEvent { .. } => {
+                if !editor.is_changed(true) || is_sure(&self.answers) {
+                    return Ok(false);
+                }
+                self.asking = Some((Question::to_discard(), act.clone()));
+            }
+            Act::Choose { field } => match editor.missing(field, words) {
+                Some(errand) => self.run(errand),
+                None => editor.choose(field.clone()),
+            },
+            Act::Turn { to } => editor.choosing().turn(*to),
+            Act::Set { field, value } | Act::Take { field, value } => {
+                let said = Said {
+                    answers: self.answers.clone(),
+                    go: false,
+                };
+                match editor.set(field, value.clone(), &said, engine, words)? {
+                    Turned::Done(said) => {
+                        if matches!(act, Act::Take { .. }) {
+                            editor.choosing().close();
+                        }
+                        self.say(&said);
+                    }
+                    Turned::Stays(why) => self.say(&why),
+                    Turned::Asks(question) => self.asking = Some((question, act.clone())),
+                    Turned::Fetches(errand) => self.run(errand),
+                }
+            }
+            // The city was taken with everything that was typed.
+            Act::FindZone => {}
+            Act::Save => match editor.save(words) {
+                Ok(errand) => self.run(errand),
+                Err(why) => self.say(&why),
+            },
+            Act::Delete => {
+                let errand = editor.delete(words);
+                self.run(errand);
+            }
+            Act::Back => {
+                if editor.choosing().close() {
+                } else if editor.is_changed(false) && !is_sure(&self.answers) {
+                    self.asking = Some((Question::to_discard(), Act::Back));
+                } else {
+                    self.go_back();
+                }
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// Go where `open` says (`aperio_host::calls::event_editor::EventToOpen`), or ask before, as
+    /// `act` was tapped for it.
+    fn open_event(&mut self, open: Value, from: String, act: Act) -> Answer<()> {
+        let Some(engine) = &self.engine else {
+            return Ok(());
+        };
+        let asked = json!({
+            "open": open,
+            "said": { "answers": self.answers, "go": false },
+            "device": self.words.clock.name(),
+            "language": self.words.language,
+        });
+        match engine.ask("open_event", &asked)? {
+            Step::Ask(question) => self.asking = Some((question, act)),
+            Step::Refused { why } => self.say(&why),
+            Step::Done(it) => {
+                self.place = event_editor::opened(it, from, engine, &self.words)?;
+            }
+            // Nothing is written by it.
+            Step::Ready => {}
+        }
+        Ok(())
+    }
+
+    pub(crate) fn engine(&self) -> Option<&Engine> {
+        self.engine.as_ref()
+    }
+
+    /// Show it, until the next tap.
+    pub(crate) fn say(&mut self, said: &Message) {
+        self.notice = Some(self.words.say(said)).filter(|said| !said.is_empty());
     }
 
     /// Read the calendar and go there.
@@ -441,21 +554,21 @@ impl App {
 
     fn go_on(&mut self, come: Come) {
         match come {
-            Come::On(errand) if errand.question.is_some() => self.errand = Some(errand),
             Come::On(errand) => self.run(errand),
-            Come::Stopped(why) => {
-                self.notice = Some(self.words.say(&why)).filter(|why| !why.is_empty());
-            }
+            Come::Stopped(why) => self.say(&why),
             Come::Through(through, answer) => through(self, answer),
         }
     }
 
-    fn run(&mut self, errand: Errand) {
+    /// Send it off, or ask first what it wants to know.
+    pub(crate) fn run(&mut self, errand: Errand) {
         let Some(engine) = &self.engine else { return };
-        let ear = self.ear.clone();
-        engine.send(errand.call, &errand.arguments(), move |answer| {
-            ear(News::Came(answer));
-        });
+        if errand.question.is_none() {
+            let ear = self.ear.clone();
+            engine.send(errand.call, &errand.arguments(), move |answer| {
+                ear(News::Came(answer));
+            });
+        }
         self.errand = Some(errand);
     }
 
@@ -496,20 +609,25 @@ impl App {
     /// What is to be seen now.
     pub fn screen(&self) -> Screen {
         let question = self.errand.as_ref().and_then(|it| it.question.as_ref());
-        let question = question.or(self.leaving.as_ref());
+        let question = question.or(self.asking.as_ref().map(|(question, _)| question));
         let or_why = |screen: Answer<Screen>| {
             screen.unwrap_or_else(|failure| self.failed(&self.words.say(&read_failed(&failure))))
         };
         let mut screen = match &self.place {
             Place::Zone { query } => self.zones(query),
             Place::Task(editor) => editor.screen(&self.words),
+            Place::Event(editor) => editor.screen(&self.words),
+            Place::Birthday(birthday) => Screen {
+                back: self.back(),
+                ..birthday.screen(&self.words)
+            },
             Place::Calendar(calendar) => Screen {
-                action: Some(self.new_task(calendar.new_on(self.words.today()))),
+                action: Some(self.new_event(calendar.new_on(self.words.today()))),
                 bar: vec![calendar.tabs(&self.words), self.views(Some(calendar.view))],
                 ..calendar.screen(self.is_fetching, &self.words)
             },
             Place::Tasks(tasks) => Screen {
-                action: Some(self.new_task(None)),
+                action: Some(self.new_task()),
                 bar: vec![tasks.tabs(&self.words), self.views(None)],
                 ..tasks.screen(self.is_fetching, &self.folded, &self.words)
             },
@@ -541,9 +659,14 @@ impl App {
         screen
     }
 
-    fn new_task(&self, day: Option<NaiveDate>) -> Tab {
+    fn new_event(&self, day: Option<NaiveDate>) -> Tab {
+        let text = self.words.text("toolbar.newEvent");
+        Tab::new(text, Act::NewEvent { day }).icon(Icon::New)
+    }
+
+    fn new_task(&self) -> Tab {
         let text = self.words.text("toolbar.newTask");
-        Tab::new(text, Act::NewTask { day }).icon(Icon::New)
+        Tab::new(text, Act::NewTask { day: None }).icon(Icon::New)
     }
 
     /// The way to everything one looks at. `seen` is the view of the calendar that is shown;
@@ -583,11 +706,6 @@ impl App {
             calendar_zones: CalendarZones::Every,
             keeps_zone: false,
         };
-        let regions = ZoneRegion::ALL.map(|region| RegionName {
-            region,
-            name: words.text(&format!("dialogs.seriesTimeZone.region.{}", region.word())),
-        });
-        let found = zone_picker(&asked, query, regions.into()).expect("each region is named");
         let mut screen = Screen {
             name: "zone".into(),
             title: words.own("zone.title"),
@@ -595,27 +713,12 @@ impl App {
             ..Screen::default()
         };
         screen.text(words.own("zone.why"));
-        screen.body.push(Block::Field {
-            id: "city".into(),
-            label: words.own("zone.search"),
-            hint: None,
-            value: query.to_owned(),
-            input: Input::Text,
-            act: Some(Act::FindZone),
-        });
-        let rows = found.rows.into_iter().filter_map(|row| match row.pick {
-            EdgePick::Zone { zone: Some(zone) } => Some(Block::Row {
-                text: words.say(&row.text),
-                act: Act::TakeZone { zone },
-            }),
+        let take = |pick| match pick {
+            EdgePick::Zone { zone: Some(zone) } => Some(Act::TakeZone { zone }),
             // "No zone of its own" is what an event may have, but no tablet.
             _ => None,
-        });
-        let before = screen.body.len();
-        screen.body.extend(rows);
-        if screen.body.len() == before {
-            screen.text(words.say(&found.count));
-        }
+        };
+        pick::zones(&asked, query, take, words, &mut screen);
         screen
     }
 

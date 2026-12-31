@@ -6,8 +6,7 @@ desktop and the phone are built on as well; it is here as the submodule `core/`.
 
 **This is a beginning.** The app asks for your time zone, joins the sync of your other devices,
 which brings your accounts, and shows a day or a week with your appointments and tasks, and the
-task list. Tasks can be written, changed, ticked off and deleted; appointments can only be read
-yet.
+task list. Appointments and tasks can be written, changed and deleted, and tasks ticked off.
 
 - Website and guides: <https://aperiocal.app>
 - The core, its documentation and the issues of all of Aperio:
