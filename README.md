@@ -41,8 +41,9 @@ Then open AppLoad on the tablet, tap on "Reload" there, and on Aperio. What it k
 
 - `src/app.rs` decides what is on the screen, and `src/screen.rs` says what a screen is made of.
 - `src/calendar.rs` puts the days the core lays out into words and `src/layout.rs` onto the grid of
-  hours, `src/tasks.rs` the task list as the core groups it. `src/shelf.rs` is what both read a row with, and `src/sources.rs` lists the
-  calendars and task lists.
+  hours, `src/tasks.rs` the task list as the core groups it. `src/shelf.rs` is what both read a row
+  with, and `src/sources.rs` lists the calendars and task lists.
+- `src/settings.rs` shows what is set for all devices, as far as the tablet follows it.
 - `src/event_editor.rs` is the form of an appointment and `src/task_editor.rs` that of a task;
   `src/editor.rs` says what both are to the app. `src/repeat.rs` holds the fields of a repetition,
   and `src/pick.rs` how a day, a time or a time zone is chosen.

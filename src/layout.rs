@@ -33,8 +33,6 @@ const MOST: usize = 4;
 pub struct Layout {
     day: DayViewMode,
     week: DayViewMode,
-    /// The tablet is held sideways for the hours of a week.
-    is_turned: bool,
 }
 
 impl Default for Layout {
@@ -42,7 +40,6 @@ impl Default for Layout {
         Self {
             day: DayViewMode::List,
             week: DayViewMode::Grid,
-            is_turned: false,
         }
     }
 }
@@ -54,10 +51,6 @@ impl Layout {
             View::Week => self.week,
         };
         mode == DayViewMode::Grid
-    }
-
-    pub fn is_turned(self, view: View) -> bool {
-        view == View::Week && self.is_grid(view) && self.is_turned
     }
 
     /// To choose another one.
@@ -74,25 +67,22 @@ impl Layout {
         screen.choice(words.text("toolbar.views.day"), day);
         let week = of(|layout, week| Self { week, ..layout });
         screen.choice(words.text("toolbar.views.week"), week);
-        if self.is_grid(View::Week) {
-            let ways = [(false, "look.upright"), (true, "look.sideways")];
-            let ways = ways.map(|(is_turned, name)| {
-                let layout = Self { is_turned, ..self };
-                to(words.own(name), layout)
-            });
-            screen.choice(words.own("look.weekGrid"), ways);
-        }
     }
+}
+
+/// Nobody chose any hours.
+pub(crate) fn is_whole_day(settings: &Settings) -> bool {
+    (settings.day_start_min, settings.day_end_min) == WHOLE_DAY
 }
 
 /// The hours that are shown.
 fn hours(settings: &Settings) -> DayWindow {
-    match (settings.day_start_min, settings.day_end_min) {
-        WHOLE_DAY => HOURS,
-        (start, end) => DayWindow {
-            start_min: start as i32,
-            end_min: end as i32,
-        },
+    if is_whole_day(settings) {
+        return HOURS;
+    }
+    DayWindow {
+        start_min: settings.day_start_min as i32,
+        end_min: settings.day_end_min as i32,
     }
 }
 

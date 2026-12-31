@@ -13,6 +13,9 @@ Item {
     property string typing: ""
     // The pages one was on, by the names of the screens this one was opened from.
     property var pages: ({})
+    // The tablet turns what it shows as it is held.
+    readonly property bool isWide: width > height
+    readonly property int margin: 32
 
     signal sent(var what)
 
@@ -43,122 +46,109 @@ Item {
         body.show(screen.body, isAnother ? (root.pages[screen.name] ?? 0) : undefined);
     }
 
-    // The sheet lies as the tablet is held for it: some are wider than high.
-    Item {
-        id: sheet
+    Back {
+        id: back
+        anchors { left: parent.left; top: parent.top; leftMargin: root.margin - 12; topMargin: 24 }
+        to: root.screen ? root.screen.back : undefined
+        onTapped: act => root.tap(act)
+    }
 
-        readonly property bool isTurned: !!(root.screen && root.screen.is_turned)
-        readonly property int margin: 32
+    Action {
+        id: action
+        anchors { right: parent.right; top: parent.top; rightMargin: root.margin; topMargin: 24 }
+        tab: root.screen ? root.screen.action : undefined
+        onTapped: act => root.tap(act)
+    }
 
-        anchors.centerIn: parent
-        width: isTurned ? root.height : root.width
-        height: isTurned ? root.width : root.height
-        rotation: isTurned ? 90 : 0
+    TextMetrics {
+        id: measure
+        font: title.font
+        text: title.text
+    }
 
-        Back {
-            id: back
-            anchors { left: parent.left; top: parent.top; leftMargin: sheet.margin - 12; topMargin: 24 }
-            to: root.screen ? root.screen.back : undefined
-            onTapped: act => root.tap(act)
+    Words {
+        id: title
+        anchors {
+            left: back.visible ? back.right : parent.left; top: parent.top
+            leftMargin: back.visible ? 12 : root.margin; topMargin: 24
         }
-
-        Action {
-            id: action
-            anchors { right: parent.right; top: parent.top; rightMargin: sheet.margin; topMargin: 24 }
-            tab: root.screen ? root.screen.action : undefined
-            onTapped: act => root.tap(act)
+        // Where it is wide the bar stands beside it.
+        width: {
+            const room = (action.visible ? action.x : parent.width) - 24 - x;
+            return root.isWide && bar.visible ? Math.min(Math.ceil(measure.advanceWidth) + 4, room * 0.5) : room;
         }
+        height: Math.max(76, contentHeight)
+        verticalAlignment: Text.AlignVCenter
+        text: root.screen ? root.screen.title : ""
+        font { pixelSize: root.isWide ? 32 : 40; bold: true }
+        wrapMode: Text.Wrap
+    }
 
-        TextMetrics {
-            id: measure
-            font: title.font
-            text: title.text
-        }
+    Bar {
+        id: bar
+        x: root.isWide ? title.x + title.width + 24 : 0
+        y: root.isWide ? 18 : title.y + title.height + 8
+        width: (root.isWide && action.visible ? action.x - 24 : parent.width) - x
+        groups: root.screen ? (root.screen.bar ?? []) : []
+        onTapped: act => root.tap(act)
+    }
 
-        Words {
-            id: title
-            anchors {
-                left: back.visible ? back.right : parent.left; top: parent.top
-                leftMargin: back.visible ? 12 : sheet.margin; topMargin: 24
-            }
-            // On a wide sheet the bar stands beside it.
-            width: {
-                const room = (action.visible ? action.x : parent.width) - 24 - x;
-                return sheet.isTurned && bar.visible ? Math.min(Math.ceil(measure.advanceWidth) + 4, room * 0.5) : room;
-            }
-            height: Math.max(76, contentHeight)
-            verticalAlignment: Text.AlignVCenter
-            text: root.screen ? root.screen.title : ""
-            font { pixelSize: sheet.isTurned ? 32 : 40; bold: true }
-            wrapMode: Text.Wrap
-        }
+    Rectangle {
+        id: rule
+        y: Math.max(title.y + title.height + 8, bar.y + bar.height)
+        width: parent.width
+        height: 2
+        color: "black"
+        visible: bar.visible
+    }
 
-        Bar {
-            id: bar
-            x: sheet.isTurned ? title.x + title.width + 24 : 0
-            y: sheet.isTurned ? 18 : title.y + title.height + 8
-            width: (sheet.isTurned && action.visible ? action.x - 24 : parent.width) - x
-            groups: root.screen ? (root.screen.bar ?? []) : []
-            onTapped: act => root.tap(act)
+    Body {
+        id: body
+        anchors {
+            left: parent.left; right: parent.right; top: rule.bottom; bottom: notice.top
+            leftMargin: root.margin; rightMargin: root.margin; topMargin: 8
         }
+        whole: height + pages.height - pages.least
+        arrows: pages.most - pages.least
+        typed: root.typed
+        typing: root.typing
+        onTapped: act => root.tap(act)
+        onTypingIn: id => root.typing = id
+    }
+
+    // In sight on every page, as it is about what was tapped.
+    Rectangle {
+        id: notice
+        anchors {
+            left: parent.left; right: parent.right; bottom: pages.top
+            leftMargin: root.margin; rightMargin: root.margin
+        }
+        height: visible ? said.height : 0
+        visible: said.text !== ""
 
         Rectangle {
-            id: rule
-            y: Math.max(title.y + title.height + 8, bar.y + bar.height)
-            width: parent.width
-            height: 2
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            height: 3
             color: "black"
-            visible: bar.visible
         }
-
-        Body {
-            id: body
-            anchors {
-                left: parent.left; right: parent.right; top: rule.bottom; bottom: notice.top
-                leftMargin: sheet.margin; rightMargin: sheet.margin; topMargin: 8
-            }
-            whole: height + pages.height - pages.least
-            arrows: pages.most - pages.least
-            typed: root.typed
-            typing: root.typing
-            onTapped: act => root.tap(act)
-            onTypingIn: id => root.typing = id
+        Words {
+            id: said
+            width: parent.width
+            text: root.screen ? (root.screen.notice ?? "") : ""
+            font.pixelSize: 30
+            wrapMode: Text.Wrap
+            topPadding: 16
+            bottomPadding: 12
         }
+    }
 
-        // In sight on every page, as it is about what was tapped.
-        Rectangle {
-            id: notice
-            anchors {
-                left: parent.left; right: parent.right; bottom: pages.top
-                leftMargin: sheet.margin; rightMargin: sheet.margin
-            }
-            height: visible ? said.height : 0
-            visible: said.text !== ""
-
-            Rectangle {
-                anchors { left: parent.left; right: parent.right; top: parent.top }
-                height: 3
-                color: "black"
-            }
-            Words {
-                id: said
-                width: parent.width
-                text: root.screen ? (root.screen.notice ?? "") : ""
-                font.pixelSize: 30
-                wrapMode: Text.Wrap
-                topPadding: 16
-                bottomPadding: 12
-            }
-        }
-
-        Pages {
-            id: pages
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            // The keyboard lies over the lower part.
-            anchors.bottomMargin: Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0
-            page: body.page
-            count: body.pageCount
-            onTurned: by => body.turn(by)
-        }
+    Pages {
+        id: pages
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        // The keyboard lies over the lower part.
+        anchors.bottomMargin: Qt.inputMethod.visible ? Qt.inputMethod.keyboardRectangle.height : 0
+        page: body.page
+        count: body.pageCount
+        onTurned: by => body.turn(by)
     }
 }

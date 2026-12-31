@@ -10,6 +10,7 @@ use cal_core::event_zone_form::{EdgePick, ZoneFormKind};
 use cal_core::failure_words::{read_failed, write_failed_said, Failure};
 use cal_core::message::Message;
 use cal_core::question::{Answers, Said};
+use cal_core::settings::{LanguageChoice, Settings};
 use cal_core::task_grouping::TaskGroupBy;
 use cal_core::zone_picker::ZonesAsked;
 use cal_core::{CalendarZones, Zone};
@@ -27,10 +28,11 @@ use crate::kept;
 use crate::layout::{self, Layout};
 use crate::pick::{self, CITY};
 use crate::screen::{Act, Back, Block, Icon, Screen, Sent, Tab, Typed, View};
+use crate::settings::{self, Setting};
 use crate::sources::Sources;
 use crate::task_editor::TaskEditor;
 use crate::tasks::{self, Tasks};
-use crate::words::{own, Words};
+use crate::words::{self, own, Words};
 use crate::zone;
 
 /// How long it waits for more of the same before it draws what is new: much comes at once, and
@@ -64,6 +66,8 @@ pub struct App {
     dir: PathBuf,
     ear: Ear,
     pub(crate) words: Words,
+    /// What the tablet is set to ("de_DE").
+    locale: String,
     /// Opened once the time zone is known: the core asks for it as it starts.
     engine: Option<Engine>,
     pub(crate) place: Place,
@@ -108,6 +112,8 @@ pub(crate) enum Place {
     Home,
     /// How the calendar is laid out, and which calendars and lists are shown.
     Look,
+    /// What is set for all devices alike, and what of it was opened, the innermost last.
+    Settings(Vec<Setting>),
     Join(Box<Join>),
     /// It cannot start, for this reason.
     Failed(String),
@@ -146,6 +152,7 @@ impl App {
             dir,
             ear: Arc::new(ear),
             words: Words::of(""),
+            locale: String::new(),
             engine: None,
             place: Place::Home,
             looked_at: Default::default(),
@@ -165,9 +172,8 @@ impl App {
     pub fn take(&mut self, sent: Sent) {
         match sent {
             Sent::Hello { language } => {
-                let clock = self.words.clock;
-                self.words = Words::of(&language);
-                self.words.clock = clock;
+                self.locale = language;
+                self.speak();
                 if self.engine.is_none() {
                     self.start();
                 } else if let Place::Calendar(_) = self.place {
@@ -198,6 +204,7 @@ impl App {
             News::Told(event) => self.told(event),
             News::Settled => {
                 self.is_settling = false;
+                self.speak();
                 self.look_again();
             }
             News::Pressed(task, answer) => {
@@ -266,6 +273,14 @@ impl App {
         } else if let Some(editor) = self.place.editor() {
             editor.take(typed, &self.words);
         }
+        // The display is slow: who taps twice meant the screen before, and would open it twice.
+        let is_once = matches!(
+            act,
+            Act::Choose { .. } | Act::OpenSetting { .. } | Act::TakeZone { .. }
+        );
+        if is_once && !self.screen().offers(&act) {
+            return Ok(());
+        }
         if self.is_for_the_form(&act)? {
             return Ok(());
         }
@@ -306,10 +321,23 @@ impl App {
                 let query = typed.get(CITY).cloned().unwrap_or_default();
                 self.place = Place::Zone { query };
             }
-            (Act::TakeZone { zone }, ..) => match zone::keep(&self.dir, &zone) {
+            (Act::TakeZone { zone }, None, _) => match zone::keep(&self.dir, &zone) {
                 Ok(()) => self.start(),
                 Err(err) => self.place = Place::Failed(format!("{err:#}")),
             },
+            (Act::TakeZone { zone }, Some(_), _) => {
+                let kept = zone::keep(&self.dir, &zone);
+                if kept.is_ok() {
+                    // The way back leads where it did before.
+                    let was_in = (self.looked_at, self.was_in_tasks);
+                    self.start();
+                    (self.looked_at, self.was_in_tasks) = was_in;
+                }
+                if self.engine.is_some() {
+                    self.place = Place::Settings(Vec::new());
+                }
+                self.notice = kept.err().map(|err| format!("{err:#}"));
+            }
             (Act::Show { view, day }, ..) => self.show(view, day)?,
             (Act::OpenTasks, ..) => self.show_tasks()?,
             (Act::GroupTasks { by }, ..) => {
@@ -365,6 +393,25 @@ impl App {
                 self.place = Place::Task(Box::new(editor));
             }
             (Act::Back, _, Place::Home | Place::Look | Place::Birthday(_)) => self.go_back(),
+            (Act::Back, _, Place::Settings(open)) if !open.is_empty() => {
+                open.pop();
+            }
+            (Act::Back, _, Place::Zone { .. }) | (Act::OpenSettings, ..) => {
+                self.place = Place::Settings(Vec::new());
+            }
+            (Act::OpenSetting { setting }, _, Place::Settings(open)) => open.push(setting),
+            (Act::Change { change }, Some(engine), Place::Settings(open)) => {
+                match settings::set(change, engine) {
+                    Ok(besides) => {
+                        if open.last().is_some_and(Setting::is_one_value) {
+                            open.pop();
+                        }
+                        self.speak();
+                        self.say(&besides);
+                    }
+                    Err(failure) => self.failed_to_write(&failure),
+                }
+            }
             (Act::Back | Act::OpenMenu, ..) => self.place = Place::Home,
             (Act::OpenLook, ..) => self.place = Place::Look,
             (Act::LayOut { layout }, ..) => {
@@ -523,6 +570,22 @@ impl App {
         Ok(())
     }
 
+    /// From now on in the language that is set, or else in the tablet's.
+    fn speak(&mut self) {
+        let engine = self.engine.as_ref();
+        let settings = engine.and_then(|engine| engine.ask("settings", &json!({})).ok());
+        let language = match settings.map(|settings: Settings| settings.language) {
+            Some(LanguageChoice::De) => "de",
+            Some(LanguageChoice::En) => "en",
+            Some(LanguageChoice::System) | None => words::language_of(&self.locale),
+        };
+        if self.words.language != language {
+            let clock = self.words.clock;
+            self.words = Words::of(language);
+            self.words.clock = clock;
+        }
+    }
+
     /// To the calendar, or to the task list, whichever one was in.
     pub(crate) fn go_back(&mut self) {
         let shown = match self.was_in_tasks {
@@ -607,10 +670,13 @@ impl App {
             Ok(Some(engine))
         });
         self.is_settling = false;
+        // What the one before was still at is not heard of any more.
+        self.pressed.clear();
         match opened {
             Ok(Some(engine)) => {
                 engine.is_looked_at();
                 self.engine = Some(engine);
+                self.speak();
                 self.go_in();
             }
             Ok(None) => {
@@ -640,19 +706,23 @@ impl App {
                 bar: vec![
                     calendar.tabs(&self.words),
                     self.views(Some(calendar.view)),
-                    self.settings(),
+                    self.more(),
                 ],
                 ..calendar.screen(self.is_fetching, &self.words)
             },
             Place::Tasks(tasks) => Screen {
                 action: Some(self.new_task()),
-                bar: vec![tasks.tabs(&self.words), self.views(None), self.settings()],
+                bar: vec![tasks.tabs(&self.words), self.views(None), self.more()],
                 ..tasks.screen(self.is_fetching, &self.folded, &self.words)
             },
             Place::Home => or_why(self.home()),
             Place::Look => Screen {
                 back: self.back(),
                 ..or_why(self.look())
+            },
+            Place::Settings(open) => Screen {
+                back: self.back(),
+                ..or_why(self.settings(open))
             },
             Place::Join(join) => Screen {
                 back: self.back(),
@@ -703,8 +773,8 @@ impl App {
         ]
     }
 
-    /// The way to what is set.
-    fn settings(&self) -> Vec<Tab> {
+    /// The way to what is not looked at every day.
+    fn more(&self) -> Vec<Tab> {
         vec![
             Tab::new(self.words.own("look.title"), Act::OpenLook),
             Tab::new(self.words.own("home.open"), Act::OpenMenu),
@@ -731,8 +801,13 @@ impl App {
             calendar_zones: CalendarZones::Every,
             keeps_zone: false,
         };
+        // The first question, or opened from the settings.
+        let name = match self.engine {
+            None => "zone",
+            Some(_) => "settings/zone",
+        };
         let mut screen = Screen {
-            name: "zone".into(),
+            name: name.into(),
             title: words.own("zone.title"),
             back: self.back(),
             ..Screen::default()
@@ -759,6 +834,13 @@ impl App {
             Sources::read(engine, words)?.show(engine, words, &mut screen)?;
         }
         Ok(screen)
+    }
+
+    fn settings(&self, open: &[Setting]) -> Answer<Screen> {
+        match &self.engine {
+            Some(engine) => settings::screen(open, engine, &self.words),
+            None => Ok(Screen::default()),
+        }
     }
 
     fn home(&self) -> Answer<Screen> {
@@ -790,10 +872,8 @@ impl App {
                 Some(_) => screen.button(words.text("dialogs.settings.sync.syncNow"), Act::SyncNow),
                 None => screen.button(words.own("join.title"), Act::OpenJoin),
             }
+            screen.button(words.text("dialogs.settings.title"), Act::OpenSettings);
         }
-        let zone = own("home.zone").with("zone", words.clock.name());
-        screen.text(words.say(&zone.into()));
-        screen.button(words.own("zone.change"), Act::ChangeZone);
         let version = own("home.version")
             .with("version", env!("CARGO_PKG_VERSION"))
             .with("core", cal_core::VERSION);
@@ -900,9 +980,11 @@ mod tests {
         assert!(rows(&screen)[0].0.starts_with("Berlin, Europa, UTC+0"));
         assert_eq!(rows(&screen)[0].1, &berlin);
 
+        // Two taps are one: the second one was meant for the same list.
+        first.tap(berlin.clone());
         let screen = first.tap(berlin);
         assert_eq!(screen.name, "home");
-        assert!(says(&screen, "Zeitzone: Europe/Berlin"));
+        assert_eq!(first.app.words.clock.name(), "Europe/Berlin");
         #[cfg(unix)]
         assert_eq!(
             ical_mapping::zone_definitions::device_zone(),
@@ -910,14 +992,39 @@ mod tests {
         );
 
         // Another one, while it runs. This time there is a way back.
-        assert_eq!(first.tap(Act::ChangeZone).name, "zone");
+        assert_eq!(first.tap(Act::ChangeZone).name, "settings/zone");
+        assert_eq!(first.tap(Act::Back).name, "settings");
         assert_eq!(first.tap(Act::Back).name, "home");
-        first.tap(Act::ChangeZone);
-        let screen = first.tap(Act::TakeZone {
+        // What was tapped is not heard of again, and may be tapped anew.
+        first.app.pressed.insert("a task".into());
+        let auckland = Act::TakeZone {
             zone: "Pacific/Auckland".into(),
-        });
-        assert_eq!(screen.name, "home");
+        };
+        let take = |device: &mut Device| {
+            device.app.take(Sent::Tapped {
+                act: Act::ChangeZone,
+                typed: Typed::new(),
+            });
+            let typed = [("city".to_owned(), "auckl".to_owned())].into();
+            let act = Act::FindZone;
+            device.app.take(Sent::Tapped { act, typed });
+            let (act, typed) = (auckland.clone(), Typed::new());
+            device.app.take(Sent::Tapped { act, typed });
+            device.app.screen()
+        };
+        assert_eq!(take(&mut first).name, "settings");
+        assert!(first.app.pressed.is_empty());
         assert_eq!(first.app.words.clock.name(), "Pacific/Auckland");
+
+        // One that cannot be kept is not taken, and says why.
+        let file = dir.path().join("zone");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        let screen = take(&mut first);
+        assert_eq!(screen.name, "settings");
+        assert!(screen.notice.unwrap().starts_with("keep the time zone"));
+        std::fs::remove_dir(&file).unwrap();
+        take(&mut first);
         drop(first);
 
         // The next start knows it.

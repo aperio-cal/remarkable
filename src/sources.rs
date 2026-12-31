@@ -16,6 +16,26 @@ use crate::engine::{Answer, Engine};
 use crate::screen::{Act, Block, Choice, Screen};
 use crate::words::{own, Words};
 
+/// The calendars or the task lists of an account.
+pub(crate) struct Section {
+    pub account: String,
+    kind: SourceKind,
+    pub sources: Vec<Named>,
+}
+
+impl Section {
+    pub fn is_of_tasks(&self) -> bool {
+        self.kind == SourceKind::Tasks
+    }
+}
+
+pub(crate) struct Named {
+    pub id: String,
+    /// What it is called, after those it is below.
+    pub text: String,
+    is_shown: bool,
+}
+
 pub(crate) struct Sources {
     calendars: Vec<Listed>,
     lists: Vec<Listed>,
@@ -116,8 +136,8 @@ impl Sources {
         self.visibility.shows(kind, &one.id, one.read_only)
     }
 
-    /// All of them to switch on and off, by their accounts.
-    pub fn show(&self, engine: &Engine, words: &Words, screen: &mut Screen) -> Answer<()> {
+    /// All of them, by their accounts.
+    pub fn sections(&self, engine: &Engine, words: &Words) -> Answer<Vec<Section>> {
         let accounts: Vec<AccountOfSources> =
             engine.ask("list_accounts", &json!({ "lang": words.language }))?;
         let rows = |kind| {
@@ -137,42 +157,63 @@ impl Sources {
             contact_lists: Vec::new(),
             language: words.language.to_owned(),
         });
-        screen.heading(words.own("look.sources"), None);
-        screen.text(words.own("look.sourcesWhy"));
-        for account in tree {
+        let sections = tree.into_iter().flat_map(|account| {
             let named = accounts.iter().find(|one| one.id == account.id);
-            let named = named.map_or("", |one| &one.display_name);
-            for section in account.sections {
-                let kind = match section.kind {
-                    SourceKind::Calendars => words.text("dialogs.search.calendarsLabel"),
-                    _ => words.text("dialogs.search.listsLabel"),
-                };
-                let label = own("look.of").with("account", named).with("kind", kind);
-                let mut options = Vec::new();
-                self.switches(section.kind, &section.sources, "", &mut options);
-                screen.body.push(Block::Choice {
-                    label: words.say(&label.into()),
-                    several: true,
-                    options,
-                });
-            }
-        }
-        Ok(())
+            let named = named.map_or(String::new(), |one| one.display_name.clone());
+            account.sections.into_iter().map(move |section| {
+                let mut sources = Vec::new();
+                self.add(section.kind, &section.sources, "", &mut sources);
+                Section {
+                    account: named.clone(),
+                    kind: section.kind,
+                    sources,
+                }
+            })
+        });
+        Ok(sections.collect())
     }
 
     /// A list below another one is named with it.
-    fn switches(&self, kind: SourceKind, sources: &[Source], above: &str, all: &mut Vec<Choice>) {
+    fn add(&self, kind: SourceKind, sources: &[Source], above: &str, all: &mut Vec<Named>) {
         for source in sources {
             let one = self.of(kind).iter().find(|one| one.id == source.id);
-            let name = one.map_or("", |one| &one.name);
-            let text = format!("{above}{name}");
-            let act = Act::ShowSource {
-                kind,
+            let text = format!("{above}{}", one.map_or("", |one| &one.name));
+            let below = format!("{text} / ");
+            all.push(Named {
                 id: source.id.clone(),
-                shown: !source.shown,
-            };
-            all.push(Choice::new(text.clone(), source.shown, act));
-            self.switches(kind, &source.sources, &format!("{text} / "), all);
+                text,
+                is_shown: source.shown,
+            });
+            self.add(kind, &source.sources, &below, all);
         }
+    }
+
+    /// All of them to switch on and off.
+    pub fn show(&self, engine: &Engine, words: &Words, screen: &mut Screen) -> Answer<()> {
+        screen.heading(words.own("look.sources"), None);
+        screen.text(words.own("look.sourcesWhy"));
+        for section in self.sections(engine, words)? {
+            let kind = match section.kind {
+                SourceKind::Calendars => words.text("dialogs.search.calendarsLabel"),
+                _ => words.text("dialogs.search.listsLabel"),
+            };
+            let label = own("look.of")
+                .with("account", section.account)
+                .with("kind", kind);
+            let options = section.sources.into_iter().map(|one| {
+                let act = Act::ShowSource {
+                    kind: section.kind,
+                    id: one.id,
+                    shown: !one.is_shown,
+                };
+                Choice::new(one.text, one.is_shown, act)
+            });
+            screen.body.push(Block::Choice {
+                label: words.say(&label.into()),
+                several: true,
+                options: options.collect(),
+            });
+        }
+        Ok(())
     }
 }
