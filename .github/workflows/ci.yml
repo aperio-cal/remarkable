@@ -40,17 +40,64 @@ jobs:
         run: cargo metadata --locked --format-version 1 > /dev/null
 
       - name: rustfmt
-        run: cargo fmt -- --check
+        run: cargo fmt -p aperio-remarkable -p remarkable-xtask -- --check
 
       - name: clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: cargo test
-        run: cargo test
+        run: cargo test --workspace
 
       # Beside the core's own check: what only this app brings in is in its lock file.
       - name: Time zones come from cal-zone alone
         run: bash core/scripts/check-zones.sh cal-zone
+
+  # The interface in Qt, on a display that is not there.
+  interface:
+    name: Interface
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Install Qt and the tablet's font
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-core \
+            qt6-declarative-dev-tools qml6-module-qtquick qml6-module-qtquick-window \
+            qml6-module-qttest qml6-module-qtqml-workerscript qml6-module-qtqml-models
+
+      # What a person sees who starts for the first time.
+      - name: Screens of the app
+        run: |
+          printf '1 berl\n2\n1\n1 xyzzy\n' > taps
+          cargo run --locked -- --json data de < taps > tests/ui/screens.jsonl
+          cut -c1-300 tests/ui/screens.jsonl
+
+      - name: Draw and tap them
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QML_XHR_ALLOW_FILE_READ: 1
+        run: |
+          mkdir pictures
+          /usr/lib/qt6/bin/qmltestrunner -input tests/ui -import tests/ui 2>&1 | tee drawn.txt
+          test "${PIPESTATUS[0]}" = 0
+          # Qt goes on where the interface is wrong, and only says so.
+          ! grep -E "\.qml:[0-9]+.*(Error|Unable|Cannot|not defined|Binding loop)" drawn.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          if-no-files-found: error
 
   # The program as the tablet runs it, built on a machine of its kind. The system there has
   # glibc 2.39 (3.27); what is built on 22.04 asks for no newer one than 2.35.
@@ -71,25 +118,28 @@ jobs:
       - name: Build
         run: cargo build --release --locked
 
-      # Twice: the second run looks for what the first one wrote.
-      - name: The probe runs here
+      - name: It starts here
         run: |
-          mkdir aperio-probe
-          cp target/release/aperio-probe aperio-probe/
-          ./aperio-probe/aperio-probe
-          ./aperio-probe/aperio-probe
-          rm -r aperio-probe/aperio-probe-data
+          printf '1 berl\n2\n' | target/release/aperio --text data de | tee said.txt
+          grep -q "Zeitzone: Europe/Berlin" said.txt
+          target/release/aperio --text data de < /dev/null | grep -q "Zeitzone: Europe/Berlin"
 
       - name: What it asks of the system
         run: |
-          ls -l aperio-probe
-          objdump -p aperio-probe/aperio-probe | grep NEEDED
-          newest=$(objdump -T aperio-probe/aperio-probe | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
+          ls -l target/release/aperio
+          objdump -p target/release/aperio | grep NEEDED
+          newest=$(objdump -T target/release/aperio | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
           echo "newest glibc symbol: $newest"
           [ "$(printf '%s\n' "$newest" GLIBC_2.39 | sort -V | tail -n 1)" = GLIBC_2.39 ]
 
+      - name: The folder AppLoad starts
+        run: cargo xtask bundle target/release/aperio aperio
+
+      # In a tar file the program stays one that can be started.
+      - run: tar -cf aperio.tar aperio
+
       - uses: actions/upload-artifact@v4
         with:
-          name: aperio-probe
-          path: aperio-probe/aperio-probe
+          name: aperio
+          path: aperio.tar
           if-no-files-found: error

@@ -1,0 +1,8 @@
+[package]
+name = "remarkable-xtask"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+description = "Aperio for the reMarkable: `cargo xtask bundle` makes the folder AppLoad starts."
+publish = false

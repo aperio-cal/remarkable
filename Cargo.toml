@@ -3,6 +3,7 @@
 [workspace]
 resolver = "2"
 exclude = ["core"]
+members = ["xtask"]
 
 [package]
 name = "aperio-remarkable"
@@ -13,15 +14,15 @@ authors = ["Aperio Contributors"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/aperio-cal/remarkable"
 description = "Aperio for the reMarkable Paper Pro Move."
-default-run = "aperio-probe"
 
 [[bin]]
-name = "aperio-probe"
-path = "src/bin/probe.rs"
+name = "aperio"
+path = "src/main.rs"
 
 [dependencies]
 # The engine, and what its open takes.
 aperio-host = { path = "core/crates/aperio-host" }
+aperio-locales = { path = "core/locales" }
 cal-core = { path = "core/crates/cal-core" }
 host-core = { path = "core/crates/host-core" }
 plugin-core = { path = "core/crates/plugin-core" }
@@ -41,15 +42,19 @@ adapter-vikunja-plugin = { git = "https://github.com/aperio-cal/vikunja", tag = 
 adapter-webdav-plugin = { git = "https://github.com/aperio-cal/webdav", tag = "v0.3.1" }
 adapter-webex-plugin = { git = "https://github.com/aperio-cal/webex", tag = "v0.3.1" }
 anyhow = "1"
-iana-time-zone = "0.1"
-# As the adapters have it: with roots of its own, as the tablet has no OpenSSL to ask.
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+chrono = "0.4"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[target.'cfg(unix)'.dependencies]
+# The socket the app loader talks through is of a kind the standard library does not have.
+socket2 = "0.6"
 
 [dev-dependencies]
 # What its adapters have to be together.
 adapter-checks = { path = "core/crates/adapter-checks" }
+ical-mapping = { path = "core/crates/ical-mapping" }
 tempfile = "3"
 
 # As in the core's workspace, which says why.

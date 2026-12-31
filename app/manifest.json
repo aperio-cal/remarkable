@@ -1,0 +1,9 @@
+{
+  "id": "com.aperio.remarkable",
+  "name": "Aperio",
+  "entry": "/ui/Main.qml",
+  "loadsBackend": true,
+  "canHaveMultipleFrontends": false,
+  "supportsScaling": true,
+  "aspectRatio": "move"
+}

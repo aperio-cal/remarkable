@@ -2,3 +2,7 @@ target/
 *.log
 .DS_Store
 Thumbs.db
+
+# What the check of the interface is given and leaves.
+/tests/ui/screens.jsonl
+/pictures/
