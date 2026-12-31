@@ -40,11 +40,16 @@ Item {
     onHeightChanged: Qt.callLater(part)
 
     DragHandler {
+        // How far it went. The handler's own number is zero again as it ends.
+        property vector2d by
+
         target: null
+        onTranslationChanged: by = activeTranslation
         onActiveChanged: {
-            if (active)
+            if (active) {
+                by = Qt.vector2d(0, 0);
                 return;
-            const by = activeTranslation;
+            }
             const far = Math.abs(by.x) > Math.abs(by.y) ? by.x : by.y;
             if (Math.abs(far) > 80)
                 root.turn(far < 0 ? 1 : -1);

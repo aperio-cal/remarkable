@@ -1432,7 +1432,6 @@ dependencies = [
  "cal-core",
  "chrono",
  "dirs",
- "iana-time-zone",
  "ical-mapping",
  "plugin-core",
  "regex",
