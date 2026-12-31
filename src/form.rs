@@ -110,6 +110,7 @@ impl Field {
             value,
             input,
             act: None,
+            button: None,
         }
     }
 }

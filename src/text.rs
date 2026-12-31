@@ -106,16 +106,14 @@ pub fn drawn(screen: &Screen) -> String {
                     None => lines.push(line),
                 }
             }
-            Block::Entry(entry) => {
-                // Its box first, then the rest of it.
-                let to_tap = entry
-                    .press
-                    .iter()
-                    .chain(&entry.act)
-                    .map(|_| next().to_string());
-                let numbers = to_tap.collect::<Vec<_>>().join("/");
-                let dot = if numbers.is_empty() { "" } else { ". " };
-                lines.push(format!("{numbers}{dot}{}", in_a_line(entry)));
+            Block::Entry(entry) => lines.push(numbered(entry, &mut next)),
+            Block::Hours { days, .. } => {
+                for day in days {
+                    if days.len() > 1 {
+                        to_tap(&mut lines, next(), &format!("# {}", day.text));
+                    }
+                    lines.extend(day.entries().map(|entry| numbered(entry, &mut next)));
+                }
             }
             Block::Line {
                 label,
@@ -183,6 +181,15 @@ pub fn drawn(screen: &Screen) -> String {
     lines.join("\n") + "\n"
 }
 
+/// An entry with a number for its box, and one for the rest of it.
+fn numbered(entry: &Entry, next: &mut impl FnMut() -> usize) -> String {
+    let to_tap = entry.press.iter().chain(&entry.act);
+    let numbers = to_tap.map(|_| next().to_string());
+    let numbers = numbers.collect::<Vec<_>>().join("/");
+    let dot = if numbers.is_empty() { "" } else { ". " };
+    format!("{numbers}{dot}{}", in_a_line(entry))
+}
+
 /// "09:00–10:00 Standup (Work · Room 1)".
 fn in_a_line(entry: &Entry) -> String {
     let mut when = entry.from.clone().unwrap_or_default();
@@ -242,6 +249,14 @@ fn said(screen: &Screen, line: &str) -> Said {
                 let acts = entry.press.iter().chain(&entry.act);
                 all.extend(acts.map(|act| (None, Some(act))));
             }
+            Block::Hours { days, .. } => {
+                for day in days {
+                    let name = (days.len() > 1).then_some(&day.act);
+                    let entries = day.entries();
+                    let acts = entries.flat_map(|entry| entry.press.iter().chain(&entry.act));
+                    all.extend(name.into_iter().chain(acts).map(|act| (None, Some(act))));
+                }
+            }
             Block::Line { act, .. } => all.extend(act.iter().map(|act| (None, Some(act)))),
             Block::Grid { cells, .. } => {
                 let acts = cells.iter().filter_map(|cell| cell.act.as_ref());
@@ -286,6 +301,7 @@ mod tests {
             value: "abc".into(),
             input,
             act,
+            button: None,
         }
     }
 

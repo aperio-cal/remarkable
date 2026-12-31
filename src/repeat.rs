@@ -85,6 +85,7 @@ impl RepeatFields<'_> {
                 value,
                 input: Input::Number,
                 act: None,
+                button: None,
             },
             false => Block::Line {
                 label,

@@ -12,6 +12,8 @@ mod errand;
 mod event_editor;
 mod form;
 mod join;
+mod kept;
+mod layout;
 #[cfg(unix)]
 pub mod loader;
 mod pick;

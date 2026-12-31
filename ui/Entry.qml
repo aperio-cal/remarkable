@@ -9,15 +9,15 @@ Item {
 
     signal tapped(var act)
 
-    implicitHeight: Math.max(when.height, what.height, mark.visible ? 64 : 0) + 32
+    implicitHeight: Math.max(when.height, what.height, mark.visible ? 64 : 0) + 24
 
     Column {
         id: when
-        anchors { left: parent.left; leftMargin: 36 * root.entry.depth; top: parent.top; topMargin: 16 }
+        anchors { left: parent.left; leftMargin: 36 * root.entry.depth; top: parent.top; topMargin: 12 }
         // In step with the others, though it has no time itself.
         width: root.entry.from === undefined ? 0 : 148
 
-        Text {
+        Words {
             width: parent.width
             text: root.entry.from ?? ""
             font { pixelSize: 32; bold: true }
@@ -25,7 +25,7 @@ Item {
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 22
         }
-        Text {
+        Words {
             width: parent.width
             text: root.entry.to ?? ""
             font.pixelSize: 28
@@ -34,14 +34,14 @@ Item {
     }
     Rectangle {
         id: stripe
-        anchors { left: when.right; top: parent.top; bottom: parent.bottom; topMargin: 16; bottomMargin: 16 }
+        anchors { left: when.right; top: parent.top; bottom: parent.bottom; topMargin: 12; bottomMargin: 12 }
         width: 10
         radius: 3
         color: root.entry.color ?? "black"
     }
     Mark {
         id: mark
-        anchors { left: stripe.right; leftMargin: 20; top: parent.top; topMargin: 20 }
+        anchors { left: stripe.right; leftMargin: 20; top: parent.top; topMargin: 16 }
         progress: root.entry.is_pressed ? "pressed" : (root.entry.state ?? "")
     }
     TapHandler {
@@ -65,10 +65,10 @@ Item {
         anchors {
             left: mark.right; right: parent.right; top: parent.top
             leftMargin: mark.visible ? 24 : 0
-            topMargin: 16
+            topMargin: 12
         }
 
-        Text {
+        Words {
             width: parent.width
             text: root.entry.title
             font { pixelSize: 34; strikeout: root.entry.is_off }
@@ -76,7 +76,7 @@ Item {
             maximumLineCount: 3
             elide: Text.ElideRight
         }
-        Text {
+        Words {
             width: parent.width
             text: root.entry.detail.join(" · ")
             font.pixelSize: 26

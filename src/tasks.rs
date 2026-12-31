@@ -1,7 +1,6 @@
 //! The task list: by how far the tasks are, or by their lists.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
 
 use cal_core::message::{key, Message};
 use cal_core::row_offers::TaskRowFacts;
@@ -20,8 +19,8 @@ use crate::screen::{Act, Block, Entry, Screen, Tab};
 use crate::shelf::{with_sections, Shelf};
 use crate::words::{own, Words};
 
-/// Holds how the tasks are grouped on this tablet.
-const FILE: &str = "tasks.json";
+/// Holds how the tasks were grouped last on this tablet.
+pub(crate) const FILE: &str = "tasks.json";
 
 /// The tasks of all lists that are shown, as they were read last.
 pub(crate) struct Tasks {
@@ -37,16 +36,6 @@ pub(crate) fn folded_at_first() -> HashSet<String> {
     [DONE_GROUP_ID, CANCELLED_GROUP_ID, DEFERRED_GROUP_ID]
         .map(str::to_owned)
         .into()
-}
-
-/// How they were grouped last.
-pub(crate) fn kept(dir: &Path) -> TaskGroupBy {
-    let kept = std::fs::read_to_string(dir.join(FILE)).unwrap_or_default();
-    serde_json::from_str(&kept).unwrap_or_default()
-}
-
-pub(crate) fn keep(dir: &Path, by: TaskGroupBy) -> std::io::Result<()> {
-    std::fs::write(dir.join(FILE), json!(by).to_string())
 }
 
 impl Tasks {

@@ -418,7 +418,6 @@ impl EventEditor {
                 act: set("guests", json!(others)),
             });
         }
-        let add = set("guest", Value::Null);
         screen.body.push(Block::Field {
             // One of its own for each, so that the next one begins empty.
             id: format!("guest.{}", self.added),
@@ -426,9 +425,9 @@ impl EventEditor {
             hint: None,
             value: self.guest.clone(),
             input: Input::Code,
-            act: Some(add.clone()),
+            act: Some(set("guest", Value::Null)),
+            button: Some(words.own("add")),
         });
-        screen.button(text("add"), add);
         if self.found.is_empty() {
             return;
         }

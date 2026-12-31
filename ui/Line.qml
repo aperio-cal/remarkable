@@ -1,4 +1,4 @@
-// A value under its name. It is chosen on a screen of its own.
+// A value beside its name. It is chosen on a screen of its own.
 
 import QtQuick
 
@@ -9,36 +9,34 @@ Rectangle {
 
     signal tapped(var act)
 
-    implicitHeight: what.height + 32
+    implicitHeight: Math.max(76, name.height + 24, value.height + hint.height + 24)
     color: tap.pressed ? "#dddddd" : "white"
 
-    Column {
-        id: what
-        anchors { left: parent.left; right: arrow.visible ? arrow.left : parent.right; top: parent.top; topMargin: 16 }
-
-        Text {
-            width: parent.width
-            text: root.block.label
-            font.pixelSize: 26
-            wrapMode: Text.Wrap
+    Named {
+        id: name
+        anchors { left: parent.left; verticalCenter: value.verticalCenter }
+        text: root.block.label
+    }
+    Words {
+        id: value
+        anchors {
+            left: name.right; right: arrow.visible ? arrow.left : parent.right; verticalCenter: parent.verticalCenter
+            verticalCenterOffset: -hint.height / 2
         }
-        Text {
-            width: parent.width
-            text: root.block.value
-            font.pixelSize: 34
-            wrapMode: Text.Wrap
-        }
-        Text {
-            width: parent.width
-            text: root.block.hint ?? ""
-            font.pixelSize: 26
-            wrapMode: Text.Wrap
-            visible: text !== ""
-        }
+        text: root.block.value
+        wrapMode: Text.Wrap
+    }
+    Words {
+        id: hint
+        anchors { left: name.right; right: value.right; top: value.bottom }
+        height: text === "" ? 0 : implicitHeight
+        text: root.block.hint ?? ""
+        font.pixelSize: 26
+        wrapMode: Text.Wrap
     }
     Arrow {
         id: arrow
-        anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+        anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
         scale: 0.7
         visible: !!root.block.act
     }

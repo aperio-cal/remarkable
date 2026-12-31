@@ -2,7 +2,7 @@
 
 import QtQuick
 
-Rectangle {
+Item {
     id: root
 
     // Its text and what it does; nothing on a screen without one.
@@ -11,19 +11,16 @@ Rectangle {
 
     signal tapped(var act)
 
-    width: isNew ? height : label.implicitWidth + 64
+    width: isNew ? height : push.implicitWidth
     height: 76
-    radius: 12
     visible: !!tab
-    border { width: 3; color: "black" }
-    color: tap.pressed ? "#dddddd" : "white"
 
-    Text {
-        id: label
-        anchors.centerIn: parent
-        text: root.tab ? root.tab.text : ""
-        font { pixelSize: 34; bold: true }
-        visible: !root.isNew
+    Push {
+        id: push
+        anchors.fill: parent
+        text: root.tab && !root.isNew ? root.tab.text : ""
+        isBold: true
+        onTapped: root.tapped(root.tab.act)
     }
     // A plus.
     Repeater {
@@ -36,10 +33,5 @@ Rectangle {
             height: modelData[1]
             color: "black"
         }
-    }
-    TapHandler {
-        id: tap
-        margin: 20
-        onTapped: root.tapped(root.tab.act)
     }
 }

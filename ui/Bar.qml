@@ -55,7 +55,7 @@ Item {
                     visible: !!slot.tab.icon
                     isBack: slot.tab.icon === "back"
                 }
-                Text {
+                Words {
                     anchors.centerIn: parent
                     width: Math.min(implicitWidth, parent.width)
                     visible: !slot.tab.icon
@@ -74,10 +74,5 @@ Item {
                 }
             }
         }
-    }
-    Rectangle {
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: 2
-        color: "black"
     }
 }

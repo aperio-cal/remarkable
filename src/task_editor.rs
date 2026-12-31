@@ -427,8 +427,15 @@ impl TaskEditor {
         }
         // One of its own for each, so that the next one begins empty.
         let id = format!("subtask.{}", self.added);
-        screen.field(&id, text("newAria"), self.subtask.clone(), Input::Text);
-        screen.button(text("addButton"), set("subtask", Value::Null));
+        screen.body.push(Block::Field {
+            id,
+            label: text("newAria"),
+            hint: None,
+            value: self.subtask.clone(),
+            input: Input::Text,
+            act: Some(set("subtask", Value::Null)),
+            button: Some(text("addButton")),
+        });
     }
 
     /// What can be chosen for `chosen`.
@@ -614,6 +621,7 @@ impl TaskEditor {
                 value: day.unwrap_or_default(),
                 input: Input::Number,
                 act: None,
+                button: None,
             });
         }
         let ends = Ends {

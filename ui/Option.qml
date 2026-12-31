@@ -14,7 +14,7 @@ Rectangle {
     signal tapped
 
     implicitWidth: label.implicitWidth + label.anchors.leftMargin + mark.width + 20
-    implicitHeight: Math.max(96, label.implicitHeight + 40)
+    implicitHeight: Math.max(76, label.implicitHeight + 24)
     color: tap.pressed ? "#dddddd" : "white"
 
     Rectangle {
@@ -40,14 +40,13 @@ Rectangle {
         color: visible ? root.swatch : "white"
         visible: root.swatch !== ""
     }
-    Text {
+    Words {
         id: label
         anchors {
             left: mark.right; right: parent.right; verticalCenter: parent.verticalCenter
             leftMargin: root.swatch === "" ? 16 : 72
         }
         text: root.text
-        font.pixelSize: 34
         // A box says enough, and stays as wide as it was.
         font.bold: root.taken && root.isRound
         wrapMode: Text.Wrap
