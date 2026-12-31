@@ -2,8 +2,7 @@
   "zone": {
     "title": "Where are you?",
     "why": "The tablet does not know your time zone. Choose it, so that your events appear at the right time.",
-    "search": "Search for a city",
-    "change": "Change the time zone"
+    "search": "Search for a city"
   },
   "join": {
     "title": "Join the sync",
@@ -16,7 +15,6 @@
     "title": "Aperio",
     "empty": "Nothing is set up here yet. If you already use Aperio on another device, join its sync.",
     "holds": "Calendars: {{calendars}}, task lists: {{lists}}",
-    "zone": "Time zone: {{zone}}",
     "version": "Version {{version}}, core {{core}}",
     "open": "Menu"
   },
@@ -35,6 +33,12 @@
     "sources": "Calendars and task lists",
     "sourcesWhy": "What you switch off here is hidden on this tablet only.",
     "of": "{{account}}: {{kind}}"
+  },
+  "settings": {
+    "everywhere": "What you set here applies on all your devices.",
+    "wholeDay": "For the whole day, the grid on the tablet shows 07:00 to 22:00. Everything else is above and below it.",
+    "here": "This tablet only",
+    "zone": "Time zone"
   },
   "tasks": {
     "for": "for {{names}}"

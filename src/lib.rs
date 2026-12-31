@@ -20,6 +20,7 @@ mod pick;
 mod repeat;
 pub mod screen;
 mod secrets;
+mod settings;
 mod shelf;
 mod sources;
 mod task_editor;

@@ -1,4 +1,4 @@
-//! The texts, in the language the tablet is set to: the core's, and what only this app says
+//! The texts, in the language that is set, or else in the tablet's: the core's, and what only this app says
 //! (`locales/`).
 
 use cal_core::message::{key, Message, Sentence, Slot, Texts};
@@ -24,12 +24,8 @@ pub fn own(name: &str) -> Sentence {
 }
 
 impl Words {
-    /// `locale` as the tablet names it ("de_DE"). English where there are no texts for it.
     pub fn of(locale: &str) -> Self {
-        let language = match locale.split(['_', '-']).next() {
-            Some("de") => "de",
-            _ => "en",
-        };
+        let language = language_of(locale);
         let read = |file: &str| -> Value { serde_json::from_str(file).expect("it is JSON") };
         let mut texts = read(aperio_locales::file(language).expect("the core has both"));
         texts[OWN] = read(file(language));
@@ -69,6 +65,15 @@ impl Words {
     /// What fills a slot, by itself: a day, for one.
     pub fn slot(&self, slot: Slot) -> String {
         self.say(&own("alone").with("it", slot).into())
+    }
+}
+
+/// The one of the two for `locale` as the tablet names it ("de_DE"). English where there are no
+/// texts for it.
+pub fn language_of(locale: &str) -> &'static str {
+    match locale.split(['_', '-']).next() {
+        Some("de") => "de",
+        _ => "en",
     }
 }
 

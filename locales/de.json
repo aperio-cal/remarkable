@@ -2,8 +2,7 @@
   "zone": {
     "title": "Wo bist du?",
     "why": "Das Tablet kennt deine Zeitzone nicht. Wähle sie aus, damit deine Termine zur richtigen Zeit erscheinen.",
-    "search": "Stadt suchen",
-    "change": "Zeitzone ändern"
+    "search": "Stadt suchen"
   },
   "join": {
     "title": "Dem Abgleich beitreten",
@@ -16,7 +15,6 @@
     "title": "Aperio",
     "empty": "Hier ist noch nichts eingerichtet. Wenn du Aperio schon auf einem anderen Gerät benutzt, tritt dem Abgleich bei.",
     "holds": "Kalender: {{calendars}}, Aufgabenlisten: {{lists}}",
-    "zone": "Zeitzone: {{zone}}",
     "version": "Version {{version}}, Kern {{core}}",
     "open": "Menü"
   },
@@ -35,6 +33,12 @@
     "sources": "Kalender und Aufgabenlisten",
     "sourcesWhy": "Was du hier ausschaltest, zeigt nur dieses Tablet nicht mehr.",
     "of": "{{account}}: {{kind}}"
+  },
+  "settings": {
+    "everywhere": "Was du hier einstellst, gilt auf allen deinen Geräten.",
+    "wholeDay": "Beim ganzen Tag zeigt das Raster auf dem Tablet 07:00 bis 22:00. Alles andere steht darüber und darunter.",
+    "here": "Nur dieses Tablet",
+    "zone": "Zeitzone"
   },
   "tasks": {
     "for": "für {{names}}"

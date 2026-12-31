@@ -70,14 +70,19 @@ impl Layout {
     }
 }
 
+/// Nobody chose any hours.
+pub(crate) fn is_whole_day(settings: &Settings) -> bool {
+    (settings.day_start_min, settings.day_end_min) == WHOLE_DAY
+}
+
 /// The hours that are shown.
 fn hours(settings: &Settings) -> DayWindow {
-    match (settings.day_start_min, settings.day_end_min) {
-        WHOLE_DAY => HOURS,
-        (start, end) => DayWindow {
-            start_min: start as i32,
-            end_min: end as i32,
-        },
+    if is_whole_day(settings) {
+        return HOURS;
+    }
+    DayWindow {
+        start_min: settings.day_start_min as i32,
+        end_min: settings.day_end_min as i32,
     }
 }
 

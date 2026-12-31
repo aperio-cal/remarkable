@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use crate::layout::Layout;
+pub use crate::settings::{Change, Setting};
 
 /// Everything that is to be seen.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -287,6 +288,12 @@ pub enum Act {
     },
     /// Look for time zones by the city that is typed.
     FindZone,
+    /// What is set for all devices alike.
+    OpenSettings,
+    /// This one of it, which has a screen of its own.
+    OpenSetting { setting: Setting },
+    /// Set it so from now on.
+    Change { change: Change },
     /// The tablet is in this time zone.
     TakeZone { zone: String },
     /// Choose another one.

@@ -10,6 +10,7 @@ use cal_core::event_zone_form::{EdgePick, ZoneFormKind};
 use cal_core::failure_words::{read_failed, write_failed_said, Failure};
 use cal_core::message::Message;
 use cal_core::question::{Answers, Said};
+use cal_core::settings::{LanguageChoice, Settings};
 use cal_core::task_grouping::TaskGroupBy;
 use cal_core::zone_picker::ZonesAsked;
 use cal_core::{CalendarZones, Zone};
@@ -27,10 +28,11 @@ use crate::kept;
 use crate::layout::{self, Layout};
 use crate::pick::{self, CITY};
 use crate::screen::{Act, Back, Block, Icon, Screen, Sent, Tab, Typed, View};
+use crate::settings::{self, Setting};
 use crate::sources::Sources;
 use crate::task_editor::TaskEditor;
 use crate::tasks::{self, Tasks};
-use crate::words::{own, Words};
+use crate::words::{self, own, Words};
 use crate::zone;
 
 /// How long it waits for more of the same before it draws what is new: much comes at once, and
@@ -64,6 +66,8 @@ pub struct App {
     dir: PathBuf,
     ear: Ear,
     pub(crate) words: Words,
+    /// What the tablet is set to ("de_DE").
+    locale: String,
     /// Opened once the time zone is known: the core asks for it as it starts.
     engine: Option<Engine>,
     pub(crate) place: Place,
@@ -108,6 +112,8 @@ pub(crate) enum Place {
     Home,
     /// How the calendar is laid out, and which calendars and lists are shown.
     Look,
+    /// What is set for all devices alike, and what of it was opened, the innermost last.
+    Settings(Vec<Setting>),
     Join(Box<Join>),
     /// It cannot start, for this reason.
     Failed(String),
@@ -146,6 +152,7 @@ impl App {
             dir,
             ear: Arc::new(ear),
             words: Words::of(""),
+            locale: String::new(),
             engine: None,
             place: Place::Home,
             looked_at: Default::default(),
@@ -165,9 +172,8 @@ impl App {
     pub fn take(&mut self, sent: Sent) {
         match sent {
             Sent::Hello { language } => {
-                let clock = self.words.clock;
-                self.words = Words::of(&language);
-                self.words.clock = clock;
+                self.locale = language;
+                self.speak();
                 if self.engine.is_none() {
                     self.start();
                 } else if let Place::Calendar(_) = self.place {
@@ -198,6 +204,7 @@ impl App {
             News::Told(event) => self.told(event),
             News::Settled => {
                 self.is_settling = false;
+                self.speak();
                 self.look_again();
             }
             News::Pressed(task, answer) => {
@@ -365,6 +372,25 @@ impl App {
                 self.place = Place::Task(Box::new(editor));
             }
             (Act::Back, _, Place::Home | Place::Look | Place::Birthday(_)) => self.go_back(),
+            (Act::Back, _, Place::Settings(open)) if !open.is_empty() => {
+                open.pop();
+            }
+            (Act::Back, _, Place::Zone { .. }) | (Act::OpenSettings, ..) => {
+                self.place = Place::Settings(Vec::new());
+            }
+            (Act::OpenSetting { setting }, _, Place::Settings(open)) => open.push(setting),
+            (Act::Change { change }, Some(engine), Place::Settings(open)) => {
+                match settings::set(change, engine) {
+                    Ok(besides) => {
+                        if open.last().is_some_and(Setting::is_one_value) {
+                            open.pop();
+                        }
+                        self.speak();
+                        self.say(&besides);
+                    }
+                    Err(failure) => self.failed_to_write(&failure),
+                }
+            }
             (Act::Back | Act::OpenMenu, ..) => self.place = Place::Home,
             (Act::OpenLook, ..) => self.place = Place::Look,
             (Act::LayOut { layout }, ..) => {
@@ -523,6 +549,22 @@ impl App {
         Ok(())
     }
 
+    /// From now on in the language that is set, or else in the tablet's.
+    fn speak(&mut self) {
+        let engine = self.engine.as_ref();
+        let settings = engine.and_then(|engine| engine.ask("settings", &json!({})).ok());
+        let language = match settings.map(|settings: Settings| settings.language) {
+            Some(LanguageChoice::De) => "de",
+            Some(LanguageChoice::En) => "en",
+            Some(LanguageChoice::System) | None => words::language_of(&self.locale),
+        };
+        if self.words.language != language {
+            let clock = self.words.clock;
+            self.words = Words::of(language);
+            self.words.clock = clock;
+        }
+    }
+
     /// To the calendar, or to the task list, whichever one was in.
     pub(crate) fn go_back(&mut self) {
         let shown = match self.was_in_tasks {
@@ -611,6 +653,7 @@ impl App {
             Ok(Some(engine)) => {
                 engine.is_looked_at();
                 self.engine = Some(engine);
+                self.speak();
                 self.go_in();
             }
             Ok(None) => {
@@ -640,19 +683,23 @@ impl App {
                 bar: vec![
                     calendar.tabs(&self.words),
                     self.views(Some(calendar.view)),
-                    self.settings(),
+                    self.more(),
                 ],
                 ..calendar.screen(self.is_fetching, &self.words)
             },
             Place::Tasks(tasks) => Screen {
                 action: Some(self.new_task()),
-                bar: vec![tasks.tabs(&self.words), self.views(None), self.settings()],
+                bar: vec![tasks.tabs(&self.words), self.views(None), self.more()],
                 ..tasks.screen(self.is_fetching, &self.folded, &self.words)
             },
             Place::Home => or_why(self.home()),
             Place::Look => Screen {
                 back: self.back(),
                 ..or_why(self.look())
+            },
+            Place::Settings(open) => Screen {
+                back: self.back(),
+                ..or_why(self.settings(open))
             },
             Place::Join(join) => Screen {
                 back: self.back(),
@@ -703,8 +750,8 @@ impl App {
         ]
     }
 
-    /// The way to what is set.
-    fn settings(&self) -> Vec<Tab> {
+    /// The way to what is not looked at every day.
+    fn more(&self) -> Vec<Tab> {
         vec![
             Tab::new(self.words.own("look.title"), Act::OpenLook),
             Tab::new(self.words.own("home.open"), Act::OpenMenu),
@@ -761,6 +808,13 @@ impl App {
         Ok(screen)
     }
 
+    fn settings(&self, open: &[Setting]) -> Answer<Screen> {
+        match &self.engine {
+            Some(engine) => settings::screen(open, engine, &self.words),
+            None => Ok(Screen::default()),
+        }
+    }
+
     fn home(&self) -> Answer<Screen> {
         let words = &self.words;
         let mut screen = Screen {
@@ -790,10 +844,8 @@ impl App {
                 Some(_) => screen.button(words.text("dialogs.settings.sync.syncNow"), Act::SyncNow),
                 None => screen.button(words.own("join.title"), Act::OpenJoin),
             }
+            screen.button(words.text("dialogs.settings.title"), Act::OpenSettings);
         }
-        let zone = own("home.zone").with("zone", words.clock.name());
-        screen.text(words.say(&zone.into()));
-        screen.button(words.own("zone.change"), Act::ChangeZone);
         let version = own("home.version")
             .with("version", env!("CARGO_PKG_VERSION"))
             .with("core", cal_core::VERSION);
@@ -902,7 +954,7 @@ mod tests {
 
         let screen = first.tap(berlin);
         assert_eq!(screen.name, "home");
-        assert!(says(&screen, "Zeitzone: Europe/Berlin"));
+        assert_eq!(first.app.words.clock.name(), "Europe/Berlin");
         #[cfg(unix)]
         assert_eq!(
             ical_mapping::zone_definitions::device_zone(),
@@ -911,6 +963,7 @@ mod tests {
 
         // Another one, while it runs. This time there is a way back.
         assert_eq!(first.tap(Act::ChangeZone).name, "zone");
+        assert_eq!(first.tap(Act::Back).name, "settings");
         assert_eq!(first.tap(Act::Back).name, "home");
         first.tap(Act::ChangeZone);
         let screen = first.tap(Act::TakeZone {
