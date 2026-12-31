@@ -6,7 +6,8 @@ desktop and the phone are built on as well; it is here as the submodule `core/`.
 
 **This is a beginning.** The app asks for your time zone, joins the sync of your other devices,
 which brings your accounts, and shows a day or a week with your appointments and tasks, and the
-task list. Tasks can be ticked off; nothing else can be changed yet.
+task list. Tasks can be written, changed, ticked off and deleted; appointments can only be read
+yet.
 
 - Website and guides: <https://aperiocal.app>
 - The core, its documentation and the issues of all of Aperio:
@@ -16,7 +17,8 @@ task list. Tasks can be ticked off; nothing else can be changed yet.
 ## Try it
 
 On a computer it runs in a terminal. What can be tapped on the tablet has a number there: `2`
-taps, `1 Berlin` types into the first line. Enter alone shows what is new.
+taps, `1 Berlin` types into the first line. A task has two numbers, as in `3/4.`: one for its
+box, one that opens it. Enter alone shows what is new.
 
 ```sh
 cargo run -- --text some-folder en
@@ -40,6 +42,7 @@ Then open AppLoad on the tablet, tap on "Reload" there, and on Aperio. What it k
 - `src/calendar.rs` puts the days the core lays out into words, `src/tasks.rs` the task list as
   the core groups it. `src/shelf.rs` is what both read a row with, and `src/sources.rs` lists the
   calendars and task lists.
+- `src/task_editor.rs` is the form of a task, and `src/pick.rs` how a day or a time is chosen.
 - `src/errand.rs` goes over the network: it takes a while, and asks where the core has a question.
 - `ui/` draws that in QML, inside the tablet's own software. `src/loader.rs` is the way there.
 - `src/text.rs` draws the same in a terminal.

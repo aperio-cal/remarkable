@@ -3,8 +3,10 @@
 use std::collections::HashMap;
 
 use cal_core::color::ContainerColor;
+use cal_core::home::Home;
 use cal_core::message::key;
 use cal_core::sources::{source_tree, AccountOfSources, Source, SourceRow, SourceRows};
+use cal_core::task_form::TaskListTakes;
 use cal_core::visibility::{SourceKind, Visibility};
 use cal_core::ColorLabelId;
 use serde::Deserialize;
@@ -35,6 +37,9 @@ pub(crate) struct Listed {
     pub read_only: bool,
     #[serde(default)]
     birthdays: Option<Birthdays>,
+    /// What a task list keeps of its tasks.
+    #[serde(default, rename = "task_capabilities")]
+    pub takes: Option<TaskListTakes>,
 }
 
 /// It is made of the birthdays of an address book.
@@ -80,6 +85,16 @@ impl Sources {
     pub fn shown(&self, kind: SourceKind) -> Vec<&str> {
         let shown = self.of(kind).iter().filter(|one| self.shows(kind, one));
         shown.map(|one| one.id.as_str()).collect()
+    }
+
+    /// Where something new may go.
+    pub fn homes(&self, kind: SourceKind) -> Vec<Home> {
+        let homes = self.of(kind).iter().map(|one| Home {
+            id: one.id.clone(),
+            read_only: one.read_only,
+            shown: self.shows(kind, one),
+        });
+        homes.collect()
     }
 
     fn of(&self, kind: SourceKind) -> &[Listed] {

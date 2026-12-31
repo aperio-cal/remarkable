@@ -20,6 +20,8 @@ Rectangle {
     property var typed: ({})
     // The field the keyboard writes into.
     property string typing: ""
+    // The pages one was on, by the names of the screens this one was opened from.
+    property var pages: ({})
 
     function send(what) {
         loader.sendMessage(1, JSON.stringify(what));
@@ -36,11 +38,16 @@ Rectangle {
         if (isAnother) {
             root.typed = {};
             root.typing = "";
+            if (root.screen !== null)
+                root.pages[root.screen.name] = body.page;
+            // Only the way back is of use.
+            const kept = Object.keys(root.pages).filter(name => (screen.name + "/").startsWith(name + "/"));
+            root.pages = kept.reduce((pages, name) => Object.assign(pages, { [name]: root.pages[name] }), {});
         }
         root.screen = screen;
         body.blocks = screen.body;
         if (isAnother)
-            body.page = 0;
+            body.page = root.pages[screen.name] ?? 0;
         if (screen.picture)
             picture.restart();
     }
@@ -85,11 +92,22 @@ Rectangle {
         onTapped: act => root.tap(act)
     }
 
+    Action {
+        id: action
+        anchors { right: parent.right; top: parent.top; rightMargin: 48; topMargin: 36 }
+        tab: root.screen ? root.screen.action : undefined
+        onTapped: act => root.tap(act)
+    }
+
     Text {
         id: title
-        anchors { left: parent.left; right: parent.right; top: back.bottom; margins: 48; topMargin: 24 }
+        anchors {
+            left: parent.left; right: action.visible && !back.visible ? action.left : parent.right
+            top: back.bottom; margins: 48; topMargin: 24
+            rightMargin: action.visible && !back.visible ? 24 : 48
+        }
         text: root.screen ? root.screen.title : ""
-        font.pixelSize: 52
+        font.pixelSize: 44
         font.bold: true
         wrapMode: Text.Wrap
     }

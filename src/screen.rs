@@ -13,12 +13,16 @@ use serde_json::Value;
 /// Everything that is to be seen.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Screen {
-    /// Which one it is. What was typed and the page stay while it is the same.
+    /// Which one it is. What was typed and the page stay while it is the same. One that was
+    /// opened from another is named after it ("tasks/task"): back there its page is the same.
     pub name: String,
     pub title: String,
     /// The way back, on a screen that has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub back: Option<Back>,
+    /// What one does here most, in sight on every page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<Tab>,
     /// What is always in sight, beside each other, with a line between one group and the next.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bar: Vec<Vec<Tab>>,
@@ -53,6 +57,7 @@ pub struct Tab {
 pub enum Icon {
     Back,
     Next,
+    New,
 }
 
 /// One below the other.
@@ -88,10 +93,28 @@ pub enum Block {
         #[serde(skip_serializing_if = "Option::is_none")]
         act: Option<Act>,
     },
-    /// One of several.
+    /// Something with a value that is chosen on a screen of its own.
+    Line {
+        label: String,
+        value: String,
+        /// What is said under it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hint: Option<String>,
+        /// Without one it stays what it is.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        act: Option<Act>,
+    },
+    /// One of several, or any number of them.
     Choice {
         label: String,
+        several: bool,
         options: Vec<Choice>,
+    },
+    /// What one finds by its place, as a day in its month.
+    Grid {
+        label: String,
+        columns: usize,
+        cells: Vec<Cell>,
     },
     /// On or off.
     Switch {
@@ -113,8 +136,23 @@ pub enum Block {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Choice {
     pub text: String,
+    /// `#rrggbb`, shown beside the text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
     pub taken: bool,
     pub act: Act,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Cell {
+    pub text: String,
+    /// Without one it only names what is below it, or cannot be taken now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub act: Option<Act>,
+    pub taken: bool,
+    pub is_today: bool,
+    /// It belongs to what comes before or after.
+    pub is_faint: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -134,6 +172,9 @@ pub struct Entry {
     /// How far a task is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<TaskStatus>,
+    /// What a tap on it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub act: Option<Act>,
     /// What a tap on the box of a task does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub press: Option<Act>,
@@ -151,6 +192,8 @@ pub struct Entry {
 pub enum Input {
     #[default]
     Text,
+    /// Any number of lines.
+    Long,
     /// An address or a name for a machine: nothing is to be corrected or begun with a capital.
     Code,
     Number,
@@ -172,6 +215,14 @@ pub enum Act {
     Fold { group: String },
     /// Tick this task off, or whatever else its box does (Settings → Tasks).
     Press { task: String },
+    /// Write a new task, for this day.
+    NewTask { day: Option<NaiveDate> },
+    /// Look at this task, and change it.
+    OpenTask { task: String },
+    /// To where the value of this field is chosen.
+    Choose { field: String },
+    /// Show the month this day is in.
+    Turn { to: NaiveDate },
     /// What is not looked at every day.
     OpenMenu,
     /// What of the calendars and lists is shown.
@@ -194,6 +245,12 @@ pub enum Act {
     JoinKind { kind: String },
     /// The field of the open form holds this.
     Set { field: String, value: Value },
+    /// The same, and it was chosen with that.
+    Take { field: String, value: Value },
+    /// Keep what the open form says.
+    Save,
+    /// Delete what the open form is of.
+    Delete,
     /// Join it, as the form says.
     Join,
     /// Get and send what is new now.
@@ -250,6 +307,17 @@ impl Tab {
     }
 }
 
+impl Choice {
+    pub fn new(text: String, taken: bool, act: Act) -> Self {
+        Self {
+            text,
+            color: None,
+            taken,
+            act,
+        }
+    }
+}
+
 impl Screen {
     /// Names what comes next.
     pub fn heading(&mut self, text: String, act: Option<Act>) {
@@ -259,6 +327,42 @@ impl Screen {
             folded: None,
             depth: 0,
         });
+    }
+
+    pub fn line(&mut self, label: String, value: String, act: Option<Act>) {
+        self.body.push(Block::Line {
+            label,
+            value,
+            hint: None,
+            act,
+        });
+    }
+
+    /// Fields for a whole number, or a line of text, that only take what is typed.
+    pub fn field(&mut self, id: &str, label: String, value: String, input: Input) {
+        self.body.push(Block::Field {
+            id: id.to_owned(),
+            label,
+            hint: None,
+            value,
+            input,
+            act: None,
+        });
+    }
+
+    /// One of `options`: what it is called, what it is taken as, and whether it is.
+    pub fn choice(&mut self, label: String, options: impl IntoIterator<Item = Choice>) {
+        self.body.push(Block::Choice {
+            label,
+            several: false,
+            options: options.into_iter().collect(),
+        });
+    }
+
+    /// Whether what is typed into the field `id` is on it.
+    pub fn has_field(&self, id: &str) -> bool {
+        let is_it = |block: &Block| matches!(block, Block::Field { id: one, .. } if one == id);
+        self.body.iter().any(is_it)
     }
 
     pub fn button(&mut self, text: String, act: Act) {

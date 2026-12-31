@@ -31,11 +31,11 @@ fn a_day_and_its_week() {
             "10:00–11:30 Planung des nächsten Quartals mit allen Abteilungen und Gästen \
              (Arbeit · Besprechungsraum 3)",
             "14:30–15:00 Zahnarzt (Familie)",
-            "1. 17:00–18:00 [ ] Einkaufen (Zuhause)",
+            "1/2. 17:00–18:00 [ ] Einkaufen (Zuhause)",
             "22:00–24:00 Konzert (1/2) (Familie)",
             "# Aufgaben",
-            "2. [/] Geschenk besorgen (Zuhause · bis 21. Juni)",
-            "3. [ ] Steuererklärung (Zuhause · fällig)",
+            "3/4. [/] Geschenk besorgen (Zuhause · bis 21. Juni)",
+            "5/6. [ ] Steuererklärung (Zuhause · fällig)",
         ]
     );
     let blue = Some("#1f5fbf");

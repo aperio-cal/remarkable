@@ -12,7 +12,7 @@ use serde_json::json;
 
 use crate::engine::{Answer, Engine};
 use crate::screen::{Act, Block, Entry, Icon, Screen, Tab, View};
-use crate::shelf::{inside, Shelf};
+use crate::shelf::{inside, with_sections, Shelf};
 use crate::words::Words;
 
 const MINUTES_PER_DAY: u16 = 24 * 60;
@@ -58,7 +58,8 @@ impl Calendar {
                 "language": words.language,
             }),
         )?;
-        shelf.read_sections(window.tasks.iter().map(|shown| &shown.task), engine, words);
+        let tasks = window.tasks.iter().map(|shown| &shown.task);
+        shelf.read_sections(with_sections(tasks), engine, words);
         Ok(Self {
             view,
             day,
@@ -71,6 +72,12 @@ impl Calendar {
     pub fn task(&self, id: &str) -> Option<&Task> {
         let shown = self.window.tasks.iter().find(|shown| shown.task.id == id);
         shown.map(|shown| &shown.task)
+    }
+
+    /// The day something new is for: the one that is shown, and of a week today or its first.
+    pub fn new_on(&self, today: NaiveDate) -> Option<NaiveDate> {
+        let is_shown = self.days.contains(&today);
+        Some(if is_shown { today } else { self.days[0] })
     }
 
     /// `is_fetching`: more may come any moment.

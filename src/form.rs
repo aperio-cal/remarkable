@@ -83,13 +83,14 @@ impl Field {
                 };
             }
             "choice" => {
-                let options = self.options.iter().map(|option| Choice {
-                    text: option.label.clone(),
-                    taken: self.value == option.value.as_str(),
-                    act: set(option.value.as_str().into()),
+                let options = self.options.iter().map(|option| {
+                    let taken = self.value == option.value.as_str();
+                    let act = set(option.value.as_str().into());
+                    Choice::new(option.label.clone(), taken, act)
                 });
                 return Block::Choice {
                     label: self.label.clone(),
+                    several: false,
                     options: options.collect(),
                 };
             }

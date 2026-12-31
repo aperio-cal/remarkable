@@ -74,17 +74,17 @@ pub fn run(
 /// The screen as lines. What can be tapped has its number before it.
 pub fn drawn(screen: &Screen) -> String {
     let mut lines = vec![String::new(), screen.title.clone()];
-    let mut number = 0;
-    let mut to_tap = |lines: &mut Vec<String>, text: &str| {
-        number += 1;
+    let mut numbers = 1..;
+    let mut next = || numbers.next().unwrap_or_default();
+    let to_tap = |lines: &mut Vec<String>, number: usize, text: &str| {
         lines.push(format!("{number}. {text}"));
     };
     if let Some(back) = &screen.back {
-        to_tap(&mut lines, &back.text);
+        to_tap(&mut lines, next(), &back.text);
     }
-    for tab in screen.bar.iter().flatten() {
+    for tab in screen.action.iter().chain(screen.bar.iter().flatten()) {
         let taken = if tab.taken { " [x]" } else { "" };
-        to_tap(&mut lines, &format!("{}{taken}", tab.text));
+        to_tap(&mut lines, next(), &format!("{}{taken}", tab.text));
     }
     for block in &screen.body {
         match block {
@@ -102,21 +102,65 @@ pub fn drawn(screen: &Screen) -> String {
                 };
                 let line = format!("{} {text}{folded}", "#".repeat(depth + 1));
                 match act {
-                    Some(_) => to_tap(&mut lines, &line),
+                    Some(_) => to_tap(&mut lines, next(), &line),
                     None => lines.push(line),
                 }
             }
-            Block::Entry(entry) if entry.press.is_some() => to_tap(&mut lines, &in_a_line(entry)),
-            Block::Entry(entry) => lines.push(in_a_line(entry)),
-            Block::Row { text, .. } | Block::Button { text, .. } => to_tap(&mut lines, text),
-            Block::Switch { text, on, .. } => {
-                to_tap(&mut lines, &format!("{} {text}", mark(*on)));
+            Block::Entry(entry) => {
+                // Its box first, then the rest of it.
+                let to_tap = entry
+                    .press
+                    .iter()
+                    .chain(&entry.act)
+                    .map(|_| next().to_string());
+                let numbers = to_tap.collect::<Vec<_>>().join("/");
+                let dot = if numbers.is_empty() { "" } else { ". " };
+                lines.push(format!("{numbers}{dot}{}", in_a_line(entry)));
             }
-            Block::Choice { label, options } => {
-                lines.push(format!("{label}:"));
+            Block::Line {
+                label,
+                value,
+                hint,
+                act,
+            } => {
+                let line = format!("{label}: {value}");
+                match act {
+                    Some(_) => to_tap(&mut lines, next(), &format!("{line} ...")),
+                    None => lines.push(line),
+                }
+                lines.extend(hint.clone());
+            }
+            Block::Grid {
+                label,
+                columns,
+                cells,
+            } => {
+                lines.extend(Some(label).filter(|label| !label.is_empty()).cloned());
+                for row in cells.chunks(*columns) {
+                    let row = row.iter().map(|cell| {
+                        let number = cell.act.as_ref().map(|_| format!("{}.", next()));
+                        let text = match (cell.taken, cell.is_today) {
+                            (true, _) => format!("[{}]", cell.text),
+                            (false, true) => format!("({})", cell.text),
+                            (false, false) => cell.text.clone(),
+                        };
+                        number.unwrap_or_default() + &text
+                    });
+                    lines.push(row.collect::<Vec<_>>().join(" "));
+                }
+            }
+            Block::Row { text, .. } | Block::Button { text, .. } => {
+                to_tap(&mut lines, next(), text)
+            }
+            Block::Switch { text, on, .. } => {
+                to_tap(&mut lines, next(), &format!("{} {text}", mark(*on)));
+            }
+            Block::Choice { label, options, .. } => {
+                let label = Some(label).filter(|label| !label.is_empty());
+                lines.extend(label.map(|label| format!("{label}:")));
                 for option in options {
                     let text = format!("{} {}", mark(option.taken), option.text);
-                    to_tap(&mut lines, &text);
+                    to_tap(&mut lines, next(), &text);
                 }
             }
             Block::Field {
@@ -130,7 +174,7 @@ pub fn drawn(screen: &Screen) -> String {
                     Input::Secret => "*".repeat(value.chars().count()),
                     _ => value.clone(),
                 };
-                to_tap(&mut lines, &format!("{label}: {value}"));
+                to_tap(&mut lines, next(), &format!("{label}: {value}"));
                 lines.extend(hint.clone());
             }
         }
@@ -188,13 +232,21 @@ fn said(screen: &Screen, line: &str) -> Said {
     let (number, text) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
     let mut all: Vec<(Option<&String>, Option<&Act>)> = Vec::new();
     all.extend(screen.back.iter().map(|back| (None, Some(&back.act))));
-    let bar = screen.bar.iter().flatten();
+    let bar = screen.action.iter().chain(screen.bar.iter().flatten());
     all.extend(bar.map(|tab| (None, Some(&tab.act))));
     for block in &screen.body {
         match block {
             Block::Text { .. } => {}
             Block::Heading { act, .. } => all.extend(act.iter().map(|act| (None, Some(act)))),
-            Block::Entry(entry) => all.extend(entry.press.iter().map(|act| (None, Some(act)))),
+            Block::Entry(entry) => {
+                let acts = entry.press.iter().chain(&entry.act);
+                all.extend(acts.map(|act| (None, Some(act))));
+            }
+            Block::Line { act, .. } => all.extend(act.iter().map(|act| (None, Some(act)))),
+            Block::Grid { cells, .. } => {
+                let acts = cells.iter().filter_map(|cell| cell.act.as_ref());
+                all.extend(acts.map(|act| (None, Some(act))));
+            }
             Block::Field { id, act, .. } => all.push((Some(id), act.as_ref())),
             Block::Row { act, .. } | Block::Button { act, .. } | Block::Switch { act, .. } => {
                 all.push((None, Some(act)));
@@ -220,7 +272,7 @@ fn said(screen: &Screen, line: &str) -> Said {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::screen::{Back, Choice};
+    use crate::screen::{Back, Cell, Choice, Tab};
 
     fn zone(zone: &str) -> Act {
         Act::TakeZone { zone: zone.into() }
@@ -238,11 +290,8 @@ mod tests {
     }
 
     fn screen() -> Screen {
-        let options = ["Berlin", "Bonn"].map(|name| Choice {
-            text: name.into(),
-            taken: name == "Bonn",
-            act: zone(name),
-        });
+        let options =
+            ["Berlin", "Bonn"].map(|name| Choice::new(name.into(), name == "Bonn", zone(name)));
         Screen {
             title: "Where?".into(),
             back: Some(Back {
@@ -255,6 +304,7 @@ mod tests {
                 field("secret", Input::Secret, None),
                 Block::Choice {
                     label: "Near".into(),
+                    several: false,
                     options: options.into(),
                 },
                 Block::Row {
@@ -274,6 +324,64 @@ mod tests {
             "\nWhere?\n1. Back\nSay\n2. city: abc\n3. secret: ***\nNear:\n4. [ ] Berlin\n\
              5. [x] Bonn\n6. Rome\n! No\n"
         );
+    }
+
+    #[test]
+    fn what_an_editor_has_is_tapped_by_its_numbers() {
+        let line = |label: &str, act| Block::Line {
+            label: label.into(),
+            value: "x".into(),
+            hint: None,
+            act,
+        };
+        let cell = |text: &str, act| Cell {
+            text: text.into(),
+            act,
+            taken: text == "2",
+            is_today: text == "3",
+            is_faint: false,
+        };
+        let days = ["1", "2", "3"].map(|day| cell(day, Some(zone(day))));
+        let task = |press, act| {
+            let title = "Task".into();
+            Block::Entry(Entry {
+                title,
+                press,
+                act,
+                ..Entry::default()
+            })
+        };
+        let screen = Screen {
+            title: "T".into(),
+            action: Some(Tab::new("Save".into(), Act::Save)),
+            body: vec![
+                line("List", Some(Act::Delete)),
+                line("Fixed", None),
+                Block::Grid {
+                    label: "June".into(),
+                    columns: 2,
+                    cells: [vec![cell("Mo", None), cell("Tu", None)], days.into()].concat(),
+                },
+                task(Some(zone("box")), Some(zone("rest"))),
+                task(None, None),
+            ],
+            ..Screen::default()
+        };
+        assert_eq!(
+            drawn(&screen),
+            "\nT\n1. Save\n2. List: x ...\nFixed: x\nJune\nMo Tu\n3.1 4.[2]\n5.(3)\n\
+             6/7. Task\nTask\n"
+        );
+        for (line, act) in [
+            ("1", Act::Save),
+            ("2", Act::Delete),
+            ("4", zone("2")),
+            ("6", zone("box")),
+            ("7", zone("rest")),
+        ] {
+            assert_eq!(said(&screen, line), Said::Tapped(None, act), "{line}");
+        }
+        assert_eq!(said(&screen, "8"), Said::Nothing);
     }
 
     #[test]

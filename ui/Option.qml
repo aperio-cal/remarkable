@@ -8,9 +8,12 @@ Rectangle {
     property string text
     property bool taken: false
     property bool isRound: true
+    // A colour it stands for.
+    property string swatch
 
     signal tapped
 
+    implicitWidth: label.implicitWidth + label.anchors.leftMargin + mark.width + 28
     implicitHeight: Math.max(96, label.implicitHeight + 40)
     color: tap.pressed ? "#dddddd" : "white"
 
@@ -29,11 +32,19 @@ Rectangle {
             visible: root.taken
         }
     }
+    Rectangle {
+        anchors { left: mark.right; leftMargin: 16; verticalCenter: parent.verticalCenter }
+        width: 40
+        height: 40
+        radius: 4
+        color: visible ? root.swatch : "white"
+        visible: root.swatch !== ""
+    }
     Text {
         id: label
         anchors {
             left: mark.right; right: parent.right; verticalCenter: parent.verticalCenter
-            leftMargin: 24
+            leftMargin: root.swatch === "" ? 16 : 72
         }
         text: root.text
         font.pixelSize: 34

@@ -120,17 +120,13 @@ impl Join {
             ..Screen::default()
         };
         screen.text(words.own("join.why"));
-        let kinds = self.places.kinds.iter().map(|kind| Choice {
-            text: kind.name.clone(),
-            taken: kind.adapter_kind == self.kind,
-            act: Act::JoinKind {
+        let kinds = self.places.kinds.iter().map(|kind| {
+            let act = Act::JoinKind {
                 kind: kind.adapter_kind.clone(),
-            },
+            };
+            Choice::new(kind.name.clone(), kind.adapter_kind == self.kind, act)
         });
-        screen.body.push(Block::Choice {
-            label: words.own("join.where"),
-            options: kinds.collect(),
-        });
+        screen.choice(words.own("join.where"), kinds);
         if !self.places.by_account.is_empty() {
             let names = self.places.by_account.join(", ");
             let not_yet = own("join.byAccount").with("names", names);
