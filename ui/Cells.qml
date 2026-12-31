@@ -9,9 +9,9 @@ Column {
 
     signal tapped(var act)
 
-    bottomPadding: 28
+    bottomPadding: 16
 
-    Text {
+    Words {
         width: parent.width
         text: root.block.label
         font.pixelSize: 28
@@ -28,17 +28,17 @@ Column {
                 id: cell
                 required property var modelData
                 width: Math.floor(root.width / root.block.columns)
-                height: 96
+                height: 88
 
                 Rectangle {
                     anchors.centerIn: parent
                     width: Math.min(parent.width, 112) - 12
-                    height: 84
+                    height: 78
                     radius: 12
                     border { width: cell.modelData.taken ? 5 : 0; color: "black" }
                     color: tap.pressed ? "#dddddd" : "white"
                 }
-                Text {
+                Words {
                     anchors.centerIn: parent
                     text: cell.modelData.text
                     color: cell.modelData.is_faint ? "#707070" : "black"

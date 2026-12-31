@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::engine::{Answer, Engine};
-use crate::screen::{Act, Block, Screen};
+use crate::screen::{Act, Block, Choice, Screen};
 use crate::words::{own, Words};
 
 pub(crate) struct Sources {
@@ -117,7 +117,7 @@ impl Sources {
     }
 
     /// All of them to switch on and off, by their accounts.
-    pub fn screen(&self, engine: &Engine, words: &Words) -> Answer<Screen> {
+    pub fn show(&self, engine: &Engine, words: &Words, screen: &mut Screen) -> Answer<()> {
         let accounts: Vec<AccountOfSources> =
             engine.ask("list_accounts", &json!({ "lang": words.language }))?;
         let rows = |kind| {
@@ -137,12 +137,8 @@ impl Sources {
             contact_lists: Vec::new(),
             language: words.language.to_owned(),
         });
-        let mut screen = Screen {
-            name: "sources".into(),
-            title: words.own("sources.title"),
-            ..Screen::default()
-        };
-        screen.text(words.own("sources.why"));
+        screen.heading(words.own("look.sources"), None);
+        screen.text(words.own("look.sourcesWhy"));
         for account in tree {
             let named = accounts.iter().find(|one| one.id == account.id);
             let named = named.map_or("", |one| &one.display_name);
@@ -151,30 +147,32 @@ impl Sources {
                     SourceKind::Calendars => words.text("dialogs.search.calendarsLabel"),
                     _ => words.text("dialogs.search.listsLabel"),
                 };
-                let heading = own("sources.of").with("account", named).with("kind", kind);
-                screen.heading(words.say(&heading.into()), None);
-                self.switches(section.kind, &section.sources, "", &mut screen);
+                let label = own("look.of").with("account", named).with("kind", kind);
+                let mut options = Vec::new();
+                self.switches(section.kind, &section.sources, "", &mut options);
+                screen.body.push(Block::Choice {
+                    label: words.say(&label.into()),
+                    several: true,
+                    options,
+                });
             }
         }
-        Ok(screen)
+        Ok(())
     }
 
     /// A list below another one is named with it.
-    fn switches(&self, kind: SourceKind, sources: &[Source], above: &str, screen: &mut Screen) {
+    fn switches(&self, kind: SourceKind, sources: &[Source], above: &str, all: &mut Vec<Choice>) {
         for source in sources {
             let one = self.of(kind).iter().find(|one| one.id == source.id);
             let name = one.map_or("", |one| &one.name);
             let text = format!("{above}{name}");
-            screen.body.push(Block::Switch {
-                text: text.clone(),
-                on: source.shown,
-                act: Act::ShowSource {
-                    kind,
-                    id: source.id.clone(),
-                    shown: !source.shown,
-                },
-            });
-            self.switches(kind, &source.sources, &format!("{text} / "), screen);
+            let act = Act::ShowSource {
+                kind,
+                id: source.id.clone(),
+                shown: !source.shown,
+            };
+            all.push(Choice::new(text.clone(), source.shown, act));
+            self.switches(kind, &source.sources, &format!("{text} / "), all);
         }
     }
 }

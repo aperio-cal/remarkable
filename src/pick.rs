@@ -192,6 +192,7 @@ pub(crate) fn zones(
         value: city.to_owned(),
         input: Input::Text,
         act: Some(Act::FindZone),
+        button: Some(words.text("toolbar.search")),
     });
     let rows = found.rows.into_iter().filter_map(|row| {
         let text = words.say(&row.text);

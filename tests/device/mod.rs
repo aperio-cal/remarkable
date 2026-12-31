@@ -7,15 +7,18 @@
 mod sample;
 
 use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
 
-use aperio_remarkable::screen::{Act, Block, Cell, Screen, Sent};
+use aperio_remarkable::engine::Engine;
+use aperio_remarkable::screen::{Act, Block, Cell, DayOfHours, Screen, Sent};
 use aperio_remarkable::{text, App, News};
 use chrono::{NaiveDate, Utc};
+use serde_json::{json, Value};
 
 pub struct Device {
     app: App,
     news: Receiver<News>,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 impl Device {
@@ -23,6 +26,14 @@ impl Device {
     pub fn new(today: NaiveDate) -> (Self, Screen) {
         let dir = tempfile::tempdir().unwrap();
         sample::fill(dir.path(), today).unwrap();
+        let mut device = Self::on(dir);
+        let screen = device.tap(Act::TakeZone {
+            zone: "Europe/Berlin".into(),
+        });
+        (device, screen)
+    }
+
+    fn on(dir: tempfile::TempDir) -> Self {
         let (told, news) = channel();
         let mut app = App::new(dir.path().to_owned(), move |news| {
             let _ = told.send(news);
@@ -30,15 +41,21 @@ impl Device {
         app.take(Sent::Hello {
             language: "de_DE".into(),
         });
-        let mut device = Self {
-            app,
-            news,
-            _dir: dir,
-        };
-        let screen = device.tap(Act::TakeZone {
-            zone: "Europe/Berlin".into(),
-        });
-        (device, screen)
+        Self { app, news, dir }
+    }
+
+    /// The app is started anew, after these settings came from another device.
+    pub fn again(self, settings: &[(&str, i32)]) -> Self {
+        let Self { app, dir, .. } = self;
+        app.leave();
+        drop(app);
+        let engine = Engine::open(dir.path(), Arc::new(sample::Deaf)).unwrap();
+        for (set, to) in settings {
+            let change = json!({ "change": { "set": set, "to": to } });
+            engine.ask::<Value>("set_setting", &change).unwrap();
+        }
+        drop(engine);
+        Self::on(dir)
     }
 
     /// Tap the thing that says `text`.
@@ -84,6 +101,10 @@ fn does(screen: &Screen, text: &str) -> Option<Act> {
     let mut blocks = screen.body.iter().filter_map(|block| match block {
         Block::Line { label, act, .. } if label == text => act.clone(),
         Block::Entry(entry) if entry.title == text => entry.act.clone(),
+        Block::Hours { days, .. } => {
+            let mut entries = days.iter().flat_map(DayOfHours::entries);
+            entries.find(|entry| entry.title == text)?.act.clone()
+        }
         Block::Row { text: it, act }
         | Block::Button { text: it, act }
         | Block::Switch { text: it, act, .. }
@@ -91,6 +112,11 @@ fn does(screen: &Screen, text: &str) -> Option<Act> {
         {
             Some(act.clone())
         }
+        Block::Field {
+            button: Some(it),
+            act,
+            ..
+        } if it == text => act.clone(),
         Block::Choice { options, .. } => {
             let mut options = options.iter().filter(|option| option.text == text);
             options.next().map(|option| option.act.clone())

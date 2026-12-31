@@ -135,6 +135,7 @@ impl Join {
             value: self.passphrase.clone(),
             input: Input::Secret,
             act: None,
+            button: None,
         });
         screen.body.push(Block::Field {
             id: "device_name".into(),
@@ -143,6 +144,7 @@ impl Join {
             value: self.device_name.clone(),
             input: Input::Text,
             act: None,
+            button: None,
         });
         screen.button(text("targetConnect"), Act::Join);
         screen

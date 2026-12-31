@@ -7,10 +7,12 @@ Item {
 
     property int page: 0
     property int count: 1
+    // How high it is with nothing to turn.
+    readonly property int least: 16
 
     signal turned(int by)
 
-    height: count > 1 ? 120 : 24
+    height: count > 1 ? 96 : least
     visible: count > 1
 
     component Turn: Item {
@@ -34,7 +36,7 @@ Item {
         anchors.left: parent.left
         by: -1
     }
-    Text {
+    Words {
         anchors.centerIn: parent
         text: (root.page + 1) + " / " + root.count
         font.pixelSize: 30

@@ -23,6 +23,8 @@ use crate::engine::{taken, Answer, Engine};
 use crate::errand::{is_sure, Come, Errand, Question, Step};
 use crate::event_editor::{self, Birthday, EventEditor};
 use crate::join::Join;
+use crate::kept;
+use crate::layout::{self, Layout};
 use crate::pick::{self, CITY};
 use crate::screen::{Act, Back, Block, Icon, Screen, Sent, Tab, Typed, View};
 use crate::sources::Sources;
@@ -70,6 +72,7 @@ pub struct App {
     /// The way back from the menu leads to the task list.
     was_in_tasks: bool,
     group_by: TaskGroupBy,
+    layout: Layout,
     /// The groups of the task list whose tasks are hidden.
     folded: HashSet<String>,
     /// The tasks whose box was tapped, until it is known what came of it.
@@ -103,7 +106,8 @@ pub(crate) enum Place {
     Birthday(Box<Birthday>),
     /// The menu, and all there is before the calendar holds anything.
     Home,
-    Sources,
+    /// How the calendar is laid out, and which calendars and lists are shown.
+    Look,
     Join(Box<Join>),
     /// It cannot start, for this reason.
     Failed(String),
@@ -137,7 +141,8 @@ impl App {
     /// What it keeps is in `dir`. Nothing is opened before the interface is there.
     pub fn new(dir: PathBuf, ear: impl Fn(News) + Send + Sync + 'static) -> Self {
         Self {
-            group_by: tasks::kept(&dir),
+            group_by: kept::read(&dir, tasks::FILE),
+            layout: kept::read(&dir, layout::FILE),
             dir,
             ear: Arc::new(ear),
             words: Words::of(""),
@@ -309,8 +314,7 @@ impl App {
             (Act::OpenTasks, ..) => self.show_tasks()?,
             (Act::GroupTasks { by }, ..) => {
                 self.group_by = by;
-                // Where it cannot be kept it is so until the app ends.
-                let _ = tasks::keep(&self.dir, by);
+                kept::keep(&self.dir, tasks::FILE, &by);
                 self.show_tasks()?;
             }
             (Act::Fold { group }, ..) => {
@@ -360,9 +364,13 @@ impl App {
                 let editor = TaskEditor::of(task, from, engine, &self.words)?;
                 self.place = Place::Task(Box::new(editor));
             }
-            (Act::Back, _, Place::Home | Place::Birthday(_)) => self.go_back(),
+            (Act::Back, _, Place::Home | Place::Look | Place::Birthday(_)) => self.go_back(),
             (Act::Back | Act::OpenMenu, ..) => self.place = Place::Home,
-            (Act::OpenSources, ..) => self.place = Place::Sources,
+            (Act::OpenLook, ..) => self.place = Place::Look,
+            (Act::LayOut { layout }, ..) => {
+                self.layout = layout;
+                kept::keep(&self.dir, layout::FILE, &layout);
+            }
             (Act::ShowSource { kind, id, shown }, Some(engine), _) => {
                 let shown = json!({ "kind": kind, "ids": [id], "shown": shown });
                 engine.ask::<Value>("show", &shown)?;
@@ -496,7 +504,7 @@ impl App {
             return Ok(());
         };
         let day = day.unwrap_or_else(|| self.words.today());
-        let calendar = Calendar::read(view, day, engine, &self.words)?;
+        let calendar = Calendar::read(view, day, self.layout, engine, &self.words)?;
         self.looked_at = (view, Some(day));
         self.was_in_tasks = false;
         self.place = Place::Calendar(Box::new(calendar));
@@ -629,18 +637,22 @@ impl App {
             },
             Place::Calendar(calendar) => Screen {
                 action: Some(self.new_event(calendar.new_on(self.words.today()))),
-                bar: vec![calendar.tabs(&self.words), self.views(Some(calendar.view))],
+                bar: vec![
+                    calendar.tabs(&self.words),
+                    self.views(Some(calendar.view)),
+                    self.settings(),
+                ],
                 ..calendar.screen(self.is_fetching, &self.words)
             },
             Place::Tasks(tasks) => Screen {
                 action: Some(self.new_task()),
-                bar: vec![tasks.tabs(&self.words), self.views(None)],
+                bar: vec![tasks.tabs(&self.words), self.views(None), self.settings()],
                 ..tasks.screen(self.is_fetching, &self.folded, &self.words)
             },
             Place::Home => or_why(self.home()),
-            Place::Sources => Screen {
+            Place::Look => Screen {
                 back: self.back(),
-                ..or_why(self.sources())
+                ..or_why(self.look())
             },
             Place::Join(join) => Screen {
                 back: self.back(),
@@ -688,7 +700,14 @@ impl App {
             view(View::Day, "day"),
             view(View::Week, "week"),
             Tab::new(words.text("views.tasks.title"), Act::OpenTasks).taken(seen.is_none()),
-            Tab::new(words.own("home.open"), Act::OpenMenu),
+        ]
+    }
+
+    /// The way to what is set.
+    fn settings(&self) -> Vec<Tab> {
+        vec![
+            Tab::new(self.words.own("look.title"), Act::OpenLook),
+            Tab::new(self.words.own("home.open"), Act::OpenMenu),
         ]
     }
 
@@ -728,11 +747,18 @@ impl App {
         screen
     }
 
-    fn sources(&self) -> Answer<Screen> {
-        match &self.engine {
-            Some(engine) => Sources::read(engine, &self.words)?.screen(engine, &self.words),
-            None => Ok(Screen::default()),
+    fn look(&self) -> Answer<Screen> {
+        let words = &self.words;
+        let mut screen = Screen {
+            name: "look".into(),
+            title: words.own("look.title"),
+            ..Screen::default()
+        };
+        self.layout.show(words, &mut screen);
+        if let Some(engine) = &self.engine {
+            Sources::read(engine, words)?.show(engine, words, &mut screen)?;
         }
+        Ok(screen)
     }
 
     fn home(&self) -> Answer<Screen> {
@@ -763,9 +789,6 @@ impl App {
             match sync.current {
                 Some(_) => screen.button(words.text("dialogs.settings.sync.syncNow"), Act::SyncNow),
                 None => screen.button(words.own("join.title"), Act::OpenJoin),
-            }
-            if !is_fresh {
-                screen.button(words.own("sources.title"), Act::OpenSources);
             }
         }
         let zone = own("home.zone").with("zone", words.clock.name());

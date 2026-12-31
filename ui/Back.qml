@@ -1,31 +1,25 @@
-// The way back, where a screen has one.
+// The way back, where a screen has one: an arrow before the title.
 
 import QtQuick
 
 Item {
     id: root
 
-    // Its text and what it does; nothing on a screen without one.
+    // What it is called and does; nothing on a screen without one.
     property var to
 
     signal tapped(var act)
 
-    width: 48 + label.width
-    height: to ? 72 : 0
+    width: 52
+    height: 76
     visible: !!to
 
     Arrow {
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.centerIn: parent
         isBack: true
     }
-    Text {
-        id: label
-        anchors { verticalCenter: parent.verticalCenter; left: parent.left; leftMargin: 48 }
-        text: root.to ? root.to.text : ""
-        font.pixelSize: 34
-    }
     TapHandler {
-        // Easier to hit than its text is large.
+        // Easier to hit than the arrow is large.
         margin: 24
         onTapped: root.tapped(root.to.act)
     }

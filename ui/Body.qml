@@ -1,4 +1,5 @@
-// The blocks of a screen, one below the other and in pages: scrolling smears on this display.
+// The blocks of a screen, one below the other. As large as it goes on one page; what is too long
+// for that is in pages: scrolling smears on this display.
 
 import QtQuick
 
@@ -8,15 +9,36 @@ Item {
     property var blocks: []
     property var typed
     property string typing
+    // How high it is with nothing but one page.
+    property real whole: height
     property int page: 0
     // Where each page begins. None begins within a block, unless that is longer than a page.
     property var begins: [0]
     readonly property int pageCount: begins.length
+    // How large everything is drawn. Smaller than the least nobody could read it.
+    property real size: 1
+    readonly property real least: 0.78
+    // Whether the least was too large as well.
+    property bool isTooLong: false
     // Whether the blocks have their places. New ones all lie at the top at first.
     property bool isLaidOut: false
+    // Whether it is still to be found out how large another screen is drawn.
+    property bool isNew: false
 
     signal tapped(var act)
     signal typingIn(string id)
+
+    // `page`: of another screen. The same one stays on its page, and as large as it was.
+    function show(blocks, page) {
+        isTooLong = false;
+        if (page !== undefined) {
+            size = 1;
+            isNew = blocks.length > 0;
+        }
+        root.blocks = blocks;
+        if (page !== undefined)
+            root.page = page;
+    }
 
     function turn(by) {
         page = Math.max(0, Math.min(pageCount - 1, page + by));
@@ -27,16 +49,43 @@ Item {
         return above.kind === "heading" && (below.kind !== "heading" || above.depth < below.depth);
     }
 
+    // Whether it is as large as it goes. Otherwise it is laid out anew first.
+    function isSized() {
+        const high = column.height;
+        // Nothing moves while one types.
+        if (typing !== "" || isTooLong || high * size <= whole + 1)
+            return true;
+        let next = least;
+        if (size === 1) {
+            // Lines only become fewer as there is more room beside each other.
+            next = Math.max(least, Math.floor(whole / high * 100) / 100);
+            isTooLong = high * least * least > whole;
+        } else if (size === least) {
+            isTooLong = true;
+        }
+        if (isTooLong)
+            next = 1;
+        if (next === size)
+            return true;
+        isLaidOut = false;
+        size = next;
+        return false;
+    }
+
     function part() {
         if (!isLaidOut)
             return;
+        for (let n = 0; n < rows.count; n++)
+            if (rows.itemAt(n) === null)
+                return;
+        if (!isSized())
+            return;
+        const room = height / size;
         const all = [0];
         for (let n = 0; n < rows.count; n++) {
             const row = rows.itemAt(n);
-            if (row === null)
-                return;
             const begin = all[all.length - 1];
-            if (row.y > begin && row.y + row.height > begin + height) {
+            if (row.y > begin && row.y + row.height > begin + room + 1) {
                 // What names it goes along to the next page.
                 let first = n;
                 while (first > 0 && names(blocks[first - 1], blocks[first]))
@@ -44,8 +93,8 @@ Item {
                 const above = rows.itemAt(first);
                 all.push(above.y > begin ? above.y : row.y);
             }
-            while (row.y + row.height > all[all.length - 1] + height && height > 0)
-                all.push(all[all.length - 1] + height);
+            while (row.y + row.height > all[all.length - 1] + room + 1 && room > 0)
+                all.push(all[all.length - 1] + room);
         }
         begins = all;
         page = Math.min(page, all.length - 1);
@@ -53,6 +102,7 @@ Item {
         const written = blocks.findIndex(block => block.kind === "field" && block.id === typing);
         if (written >= 0)
             page = all.filter(begin => begin <= rows.itemAt(written).y).length - 1;
+        isNew = false;
     }
 
     onBlocksChanged: isLaidOut = false
@@ -78,13 +128,15 @@ Item {
     // A page ends where the next one begins, so nothing of that one is seen here.
     Item {
         width: parent.width
-        height: Math.min(parent.height, (root.begins[root.page + 1] ?? Infinity) - (root.begins[root.page] ?? 0))
+        height: Math.min(parent.height, ((root.begins[root.page + 1] ?? Infinity) - (root.begins[root.page] ?? 0)) * root.size)
         clip: true
 
         Column {
             id: column
-            width: parent.width
-            y: -(root.begins[root.page] ?? 0)
+            width: parent.width / root.size
+            y: -(root.begins[root.page] ?? 0) * root.size
+            scale: root.size
+            transformOrigin: Item.TopLeft
             onPositioningComplete: {
                 root.isLaidOut = true;
                 Qt.callLater(root.part);
@@ -101,20 +153,26 @@ Item {
                     width: column.width
                     sourceComponent: ({
                         text: text, heading: heading, entry: entry, field: field, line: line,
-                        choice: choice, grid: grid, switch: toggle, row: row, button: button
+                        choice: choice, grid: grid, hours: hours, switch: toggle, row: row, button: button
                     })[block.kind]
                 }
             }
         }
     }
 
+    // It is drawn once, and not in every size that is tried.
+    Rectangle {
+        anchors.fill: parent
+        visible: root.isNew
+    }
+
     Component {
         id: text
-        Text {
+        Words {
             text: parent.block.text
-            font.pixelSize: 34
             wrapMode: Text.Wrap
-            bottomPadding: 28
+            topPadding: 8
+            bottomPadding: 12
         }
     }
 
@@ -167,6 +225,16 @@ Item {
     }
 
     Component {
+        id: hours
+        Hours {
+            block: parent.block
+            // What is left of the page. It is the last there is.
+            height: Math.max(600, root.whole - parent.y)
+            onTapped: act => root.tapped(act)
+        }
+    }
+
+    Component {
         id: choice
         Choice {
             block: parent.block
@@ -187,14 +255,13 @@ Item {
     Component {
         id: row
         Rectangle {
-            implicitHeight: Math.max(96, line.implicitHeight + 40)
+            implicitHeight: Math.max(76, line.implicitHeight + 24)
             color: tap.pressed ? "#dddddd" : "white"
 
-            Text {
+            Words {
                 id: line
                 anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
                 text: parent.parent.block.text
-                font.pixelSize: 34
                 wrapMode: Text.Wrap
             }
             Rectangle {
@@ -212,29 +279,13 @@ Item {
     Component {
         id: button
         Item {
-            implicitHeight: 132
+            implicitHeight: 100
 
-            Rectangle {
+            Push {
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(parent.width, label.implicitWidth + 80)
-                height: 96
-                radius: 12
-                border { width: 3; color: "black" }
-                color: tap.pressed ? "#dddddd" : "white"
-
-                Text {
-                    id: label
-                    anchors.fill: parent
-                    text: parent.parent.parent.block.text
-                    font.pixelSize: 34
-                    elide: Text.ElideRight
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
-                TapHandler {
-                    id: tap
-                    onTapped: root.tapped(parent.parent.parent.block.act)
-                }
+                width: Math.min(parent.width, implicitWidth)
+                text: parent.parent.block.text
+                onTapped: root.tapped(parent.parent.block.act)
             }
         }
     }

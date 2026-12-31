@@ -9,7 +9,7 @@ Item {
 
     signal tapped(var act)
 
-    implicitHeight: name.height + 52
+    implicitHeight: name.height + 32
 
     Arrow {
         id: arrow
@@ -19,12 +19,12 @@ Item {
         scale: 0.7
         visible: root.block.folded !== undefined
     }
-    Text {
+    Words {
         id: name
         anchors {
             left: arrow.visible ? arrow.right : parent.left; right: parent.right; bottom: parent.bottom
             leftMargin: arrow.visible ? 12 : 36 * root.block.depth
-            bottomMargin: 12
+            bottomMargin: 8
         }
         text: root.block.text
         font { pixelSize: root.block.depth > 0 ? 32 : 36; bold: true }

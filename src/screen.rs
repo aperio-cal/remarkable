@@ -10,6 +10,8 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::layout::Layout;
+
 /// Everything that is to be seen.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Screen {
@@ -30,6 +32,8 @@ pub struct Screen {
     /// What is going on or went wrong, in sight on every page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
+    /// The tablet is held sideways for it.
+    pub is_turned: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -89,6 +93,9 @@ pub enum Block {
         /// What its key for "done" does; without one it only puts the keyboard away.
         #[serde(skip_serializing_if = "Option::is_none")]
         act: Option<Act>,
+        /// Stands beside it and does the same, where that is something to press.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        button: Option<String>,
     },
     /// Something with a value that is chosen on a screen of its own.
     Line {
@@ -112,6 +119,12 @@ pub enum Block {
         label: String,
         columns: usize,
         cells: Vec<Cell>,
+    },
+    /// Days beside each other, with their hours one below the other. The last on its screen: it
+    /// takes the room that is left.
+    Hours {
+        hours: Vec<Hour>,
+        days: Vec<DayOfHours>,
     },
     /// On or off.
     Switch {
@@ -150,6 +163,39 @@ pub struct Cell {
     pub is_today: bool,
     /// It belongs to what comes before or after.
     pub is_faint: bool,
+}
+
+/// An hour that is named beside the days.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Hour {
+    pub text: String,
+    /// How far down it is, from 0 to 1.
+    pub at: f64,
+}
+
+/// A day and what stands on it, as it is read.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DayOfHours {
+    pub text: String,
+    pub is_today: bool,
+    /// What a tap on its name does.
+    pub act: Act,
+    /// What has no hour, and what is over before the first one that is shown.
+    pub above: Vec<Entry>,
+    pub within: Vec<Placed>,
+    /// What begins after the last one.
+    pub below: Vec<Entry>,
+}
+
+/// Where an entry stands among the hours, in parts of their height.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Placed {
+    pub top: f64,
+    pub height: f64,
+    /// Those at the same time share the width of the day. This is which one it is, from 0.
+    pub column: usize,
+    pub columns: usize,
+    pub entry: Entry,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -231,9 +277,11 @@ pub enum Act {
     Turn { to: NaiveDate },
     /// What is not looked at every day.
     OpenMenu,
-    /// What of the calendars and lists is shown.
-    OpenSources,
-    /// Show it from now on, or hide it.
+    /// How the calendar is laid out, and which calendars and lists are shown.
+    OpenLook,
+    /// Lay it out so from now on.
+    LayOut { layout: Layout },
+    /// Show this calendar or list from now on, or hide it.
     ShowSource {
         kind: SourceKind,
         id: String,
@@ -327,6 +375,14 @@ impl Choice {
     }
 }
 
+impl DayOfHours {
+    /// Everything on it, one after the other.
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        let within = self.within.iter().map(|placed| &placed.entry);
+        self.above.iter().chain(within).chain(&self.below)
+    }
+}
+
 impl Screen {
     /// Names what comes next.
     pub fn heading(&mut self, text: String, act: Option<Act>) {
@@ -356,6 +412,7 @@ impl Screen {
             value,
             input,
             act: None,
+            button: None,
         });
     }
 

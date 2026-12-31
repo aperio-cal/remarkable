@@ -29,9 +29,13 @@
     "cancelled": "abgesagt",
     "due": "fällig"
   },
-  "sources": {
-    "title": "Kalender und Aufgabenlisten",
-    "why": "Was du hier ausschaltest, zeigt nur dieses Tablet nicht mehr.",
+  "look": {
+    "title": "Ansicht",
+    "weekGrid": "Woche im Raster",
+    "upright": "Hochformat",
+    "sideways": "Querformat",
+    "sources": "Kalender und Aufgabenlisten",
+    "sourcesWhy": "Was du hier ausschaltest, zeigt nur dieses Tablet nicht mehr.",
     "of": "{{account}}: {{kind}}"
   },
   "tasks": {

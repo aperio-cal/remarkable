@@ -20,7 +20,7 @@ fn main() -> anyhow::Result<()> {
     fill(Path::new(&dir), Utc::now().date_naive())
 }
 
-struct Deaf;
+pub struct Deaf;
 
 impl HostObserver for Deaf {
     fn told(&self, _: HostEvent) {}

@@ -11,7 +11,7 @@ use chrono::{DateTime, NaiveDate, NaiveTime, Timelike, Utc};
 use serde_json::json;
 
 use crate::engine::{Answer, Engine};
-use crate::screen::{Act, Block, Entry, Icon, Screen, Tab, View};
+use crate::screen::{Act, Block, Entry, Icon, Layout, Screen, Tab, View};
 use crate::shelf::{inside, with_sections, Shelf};
 use crate::sources::Listed;
 use crate::words::Words;
@@ -23,9 +23,10 @@ pub(crate) struct Calendar {
     pub view: View,
     /// The day it was asked for; a week shows the other days around it too.
     pub day: NaiveDate,
-    days: Vec<NaiveDate>,
-    window: CalendarWindow,
-    shelf: Shelf,
+    layout: Layout,
+    pub(crate) days: Vec<NaiveDate>,
+    pub(crate) window: CalendarWindow,
+    pub(crate) shelf: Shelf,
 }
 
 impl View {
@@ -39,7 +40,13 @@ impl View {
 
 impl Calendar {
     /// Read the days `view` shows around `day`.
-    pub fn read(view: View, day: NaiveDate, engine: &Engine, words: &Words) -> Answer<Self> {
+    pub fn read(
+        view: View,
+        day: NaiveDate,
+        layout: Layout,
+        engine: &Engine,
+        words: &Words,
+    ) -> Answer<Self> {
         let mut shelf = Shelf::read(engine, words)?;
         let shown = view_days(view.dated(), day, shelf.settings.week_starts_on);
         let days: Vec<_> = shown
@@ -64,6 +71,7 @@ impl Calendar {
         Ok(Self {
             view,
             day,
+            layout,
             days,
             window,
             shelf,
@@ -100,8 +108,28 @@ impl Calendar {
         let mut screen = Screen {
             name: format!("{name}-{first}"),
             title,
+            is_turned: self.layout.is_turned(self.view),
             ..Screen::default()
         };
+        if self.layout.is_grid(self.view) {
+            screen.body.push(self.hours(words));
+        } else {
+            self.list(words, &mut screen);
+        }
+        let is_empty = |day: &WindowDay| day.rows.is_empty() && day.tasks.is_empty();
+        if self.window.days.iter().all(is_empty) {
+            let text = words.text(match (is_fetching, self.view) {
+                (true, _) => "views.loading",
+                (false, View::Day) => "views.day.empty",
+                (false, View::Week) => "views.week.empty",
+            });
+            screen.body.insert(0, Block::Text { text });
+        }
+        screen
+    }
+
+    /// The days one below the other.
+    fn list(&self, words: &Words, screen: &mut Screen) {
         for day in &self.days {
             let held = self.window.days.iter().find(|held| held.day == *day);
             if self.view == View::Week {
@@ -112,22 +140,9 @@ impl Calendar {
                 screen.heading(words.slot(Slot::Named { named: *day }), Some(open));
             }
             if let Some(held) = held {
-                self.show_day(held, words, &mut screen);
+                self.show_day(held, words, screen);
             }
         }
-        let is_empty = !screen
-            .body
-            .iter()
-            .any(|block| matches!(block, Block::Entry(_)));
-        if is_empty {
-            let text = words.text(match (is_fetching, self.view) {
-                (true, _) => "views.loading",
-                (false, View::Day) => "views.day.empty",
-                (false, View::Week) => "views.week.empty",
-            });
-            screen.body.insert(0, Block::Text { text });
-        }
-        screen
     }
 
     /// The way to the days before and after.
@@ -161,7 +176,11 @@ impl Calendar {
         screen.body.extend(untimed.into_iter().map(Block::Entry));
     }
 
-    fn event(&self, row: &DayRow, words: &Words) -> Entry {
+    pub(crate) fn is_all_day(&self, row: &DayRow) -> bool {
+        self.window.events[self.window.shown[row.shown].event].all_day
+    }
+
+    pub(crate) fn event(&self, row: &DayRow, words: &Words) -> Entry {
         let shown = &self.window.shown[row.shown];
         let event = &self.window.events[shown.event];
         let (from, to) = match event.all_day {
@@ -245,7 +264,7 @@ impl Calendar {
         (at(start), at(end))
     }
 
-    fn entry(&self, row: &TaskRow, words: &Words) -> Entry {
+    pub(crate) fn entry(&self, row: &TaskRow, words: &Words) -> Entry {
         let shown = &self.window.tasks[row.task];
         let task = &shown.task;
         let facts = TaskRowFacts {
@@ -285,7 +304,7 @@ fn time(at: NaiveTime) -> String {
 }
 
 /// `at` in minutes of the day, 24:00 included.
-fn minute(at: u16) -> String {
+pub(crate) fn minute(at: u16) -> String {
     debug_assert!(at <= MINUTES_PER_DAY);
     format!("{:02}:{:02}", at / 60, at % 60)
 }

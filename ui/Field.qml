@@ -1,4 +1,4 @@
-// To type in, under its name: a line, or as many as it takes.
+// To type in: a line beside its name, or as many as it takes below it.
 
 import QtQuick
 
@@ -13,29 +13,34 @@ Item {
     signal typingIn
     signal done
 
-    implicitHeight: name.height + frame.height + hint.height + 40
+    implicitHeight: hint.y + hint.height + 8
 
-    Text {
+    function finish() {
+        root.typed[root.block.id] = input.text;
+        input.focus = false;
+        Qt.inputMethod.hide();
+        root.done();
+    }
+
+    Named {
         id: name
-        width: parent.width
+        y: root.isLong ? 8 : frame.y + (frame.height - height) / 2
+        width: root.isLong ? root.width : room
         text: root.block.label
-        font.pixelSize: 28
-        wrapMode: Text.Wrap
-        // Apart from what stands above it.
-        topPadding: 16
-        bottomPadding: 8
     }
 
     Rectangle {
         id: frame
-        anchors { left: parent.left; right: parent.right; top: name.bottom }
-        height: root.isLong ? Math.max(240, area.contentHeight + 48) : 96
+        x: root.isLong ? 0 : name.width
+        y: root.isLong ? name.y + name.height + 4 : 8
+        width: root.width - x - (push.visible ? push.width + 16 : 0)
+        height: root.isLong ? Math.max(160, area.contentHeight + 32) : Math.max(76, name.height)
         radius: 12
         border { width: input.activeFocus || area.activeFocus ? 5 : 3; color: "black" }
 
         TextEdit {
             id: area
-            anchors { fill: parent; leftMargin: 28; rightMargin: 28; topMargin: 24 }
+            anchors { fill: parent; leftMargin: 20; rightMargin: 20; topMargin: 16 }
             font.pixelSize: 34
             wrapMode: TextEdit.Wrap
             visible: root.isLong
@@ -57,7 +62,7 @@ Item {
 
         TextInput {
             id: input
-            anchors { fill: parent; leftMargin: 28; rightMargin: 28 }
+            anchors { fill: parent; leftMargin: 20; rightMargin: 20 }
             verticalAlignment: TextInput.AlignVCenter
             font.pixelSize: 34
             clip: true
@@ -78,12 +83,7 @@ Item {
                 if (activeFocus)
                     root.typingIn();
             }
-            onAccepted: {
-                root.typed[root.block.id] = text;
-                focus = false;
-                Qt.inputMethod.hide();
-                root.done();
-            }
+            onAccepted: root.finish()
             Component.onCompleted: {
                 if (root.isTyping && !root.isLong)
                     forceActiveFocus();
@@ -91,13 +91,23 @@ Item {
         }
     }
 
-    Text {
+    // The same as the key for "done".
+    Push {
+        id: push
+        anchors { right: parent.right; verticalCenter: frame.verticalCenter }
+        text: root.block.button ?? ""
+        visible: text !== ""
+        onTapped: root.finish()
+    }
+
+    Words {
         id: hint
-        anchors { left: parent.left; right: parent.right; top: frame.bottom }
-        text: root.block.hint ?? ""
-        font.pixelSize: 28
-        wrapMode: Text.Wrap
-        topPadding: 12
+        y: frame.y + frame.height
+        width: parent.width
         height: text === "" ? 0 : implicitHeight
+        text: root.block.hint ?? ""
+        font.pixelSize: 26
+        wrapMode: Text.Wrap
+        topPadding: 4
     }
 }
