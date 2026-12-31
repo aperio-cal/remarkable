@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Cancel superseded runs on the same ref, but let main finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+  # Line tables keep a panic's backtrace readable.
+  CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
+  CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      # A version nobody chose would be built otherwise, and committed nowhere.
+      - name: The lock file is complete
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
+      - name: rustfmt
+        run: cargo fmt -- --check
+
+      - name: clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: cargo test
+        run: cargo test
+
+      # Beside the core's own check: what only this app brings in is in its lock file.
+      - name: Time zones come from cal-zone alone
+        run: bash core/scripts/check-zones.sh cal-zone
+
+  # The program as the tablet runs it, built on a machine of its kind. The system there has
+  # glibc 2.39 (3.27); what is built on 22.04 asks for no newer one than 2.35.
+  tablet:
+    name: Tablet
+    runs-on: ubuntu-22.04-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Build
+        run: cargo build --release --locked
+
+      # Twice: the second run looks for what the first one wrote.
+      - name: The probe runs here
+        run: |
+          mkdir aperio-probe
+          cp target/release/aperio-probe aperio-probe/
+          ./aperio-probe/aperio-probe
+          ./aperio-probe/aperio-probe
+          rm -r aperio-probe/aperio-probe-data
+
+      - name: What it asks of the system
+        run: |
+          ls -l aperio-probe
+          objdump -p aperio-probe/aperio-probe | grep NEEDED
+          newest=$(objdump -T aperio-probe/aperio-probe | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
+          echo "newest glibc symbol: $newest"
+          [ "$(printf '%s\n' "$newest" GLIBC_2.39 | sort -V | tail -n 1)" = GLIBC_2.39 ]
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aperio-probe
+          path: aperio-probe/aperio-probe
+          if-no-files-found: error

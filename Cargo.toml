@@ -1,0 +1,82 @@
+# The tablet's own workspace. The core (`core/crates`) is a workspace of its own; its crates come in
+# by their paths and bring their versions, lints and dependencies from there.
+[workspace]
+resolver = "2"
+exclude = ["core"]
+
+[package]
+name = "aperio-remarkable"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+authors = ["Aperio Contributors"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/aperio-cal/remarkable"
+description = "Aperio for the reMarkable Paper Pro Move."
+default-run = "aperio-probe"
+
+[[bin]]
+name = "aperio-probe"
+path = "src/bin/probe.rs"
+
+[dependencies]
+# The engine, and what its open takes.
+aperio-host = { path = "core/crates/aperio-host" }
+cal-core = { path = "core/crates/cal-core" }
+host-core = { path = "core/crates/host-core" }
+plugin-core = { path = "core/crates/plugin-core" }
+sync-engine = { path = "core/crates/sync-engine" }
+# The adapters, each from a repository of its own and linked in (`src/adapters.rs`). A newer one
+# comes with a newer tag.
+adapter-caldav-plugin = { git = "https://github.com/aperio-cal/caldav", tag = "v0.3.1" }
+adapter-dropbox-plugin = { git = "https://github.com/aperio-cal/dropbox", tag = "v0.3.1" }
+adapter-ews-plugin = { git = "https://github.com/aperio-cal/ews", tag = "v0.3.1" }
+adapter-ftp-plugin = { git = "https://github.com/aperio-cal/ftp", tag = "v0.3.1" }
+adapter-google-plugin = { git = "https://github.com/aperio-cal/google", tag = "v0.3.1" }
+adapter-ical-plugin = { git = "https://github.com/aperio-cal/ical", tag = "v0.3.1" }
+adapter-microsoft-graph-plugin = { git = "https://github.com/aperio-cal/microsoft-graph", tag = "v0.3.1" }
+adapter-sftp-plugin = { git = "https://github.com/aperio-cal/sftp", tag = "v0.3.1" }
+adapter-todoist-plugin = { git = "https://github.com/aperio-cal/todoist", tag = "v0.3.1" }
+adapter-vikunja-plugin = { git = "https://github.com/aperio-cal/vikunja", tag = "v0.3.1" }
+adapter-webdav-plugin = { git = "https://github.com/aperio-cal/webdav", tag = "v0.3.1" }
+adapter-webex-plugin = { git = "https://github.com/aperio-cal/webex", tag = "v0.3.1" }
+anyhow = "1"
+iana-time-zone = "0.1"
+# As the adapters have it: with roots of its own, as the tablet has no OpenSSL to ask.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[dev-dependencies]
+# What its adapters have to be together.
+adapter-checks = { path = "core/crates/adapter-checks" }
+tempfile = "3"
+
+# As in the core's workspace, which says why.
+[lints.clippy]
+large_futures = "warn"
+doc_lazy_continuation = "allow"
+doc_overindented_list_items = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+# An adapter names the core's crates by the core's repository. Here they are those of `core`,
+# so that the app and its adapters are built with one core, and no crate of it is here twice.
+[patch."https://github.com/aperio-cal/aperio"]
+cal-core = { path = "core/crates/cal-core" }
+ical-mapping = { path = "core/crates/ical-mapping" }
+microsoft-patterns = { path = "core/crates/microsoft-patterns" }
+microsoft-zones = { path = "core/crates/microsoft-zones" }
+oauth-loopback = { path = "core/crates/oauth-loopback" }
+plugin-sdk = { path = "core/crates/plugin-sdk" }
+rrule = { path = "core/crates/rrule" }
+series-steps = { path = "core/crates/series-steps" }
+sync-core = { path = "core/crates/sync-core" }
+vc-core = { path = "core/crates/vc-core" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true
+opt-level = 3
+panic = "abort"
