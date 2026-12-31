@@ -5,6 +5,8 @@ use cal_core::message::{key, Message, Texts};
 use cal_core::Zone;
 
 pub struct Words {
+    /// "de" or "en".
+    pub language: &'static str,
     texts: Texts,
     own: Texts,
     /// The clock times are said by.
@@ -20,6 +22,7 @@ impl Words {
         };
         let read = |file: &str| Texts::read(file).expect("a locale file is JSON");
         Self {
+            language,
             texts: read(aperio_locales::file(language).expect("the core has both")),
             own: read(own(language)),
             clock: Zone::UTC,

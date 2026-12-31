@@ -12,6 +12,8 @@ Item {
     // Where each page begins. None begins within a block, unless that is longer than a page.
     property var begins: [0]
     readonly property int pageCount: begins.length
+    // Whether the blocks have their places. New ones all lie at the top at first.
+    property bool isLaidOut: false
 
     signal tapped(var act)
     signal typingIn(string id)
@@ -21,6 +23,8 @@ Item {
     }
 
     function part() {
+        if (!isLaidOut)
+            return;
         const all = [0];
         for (let n = 0; n < rows.count; n++) {
             const row = rows.itemAt(n);
@@ -34,9 +38,13 @@ Item {
         }
         begins = all;
         page = Math.min(page, all.length - 1);
+        // The keyboard takes room. The field it writes into stays in sight.
+        const written = blocks.findIndex(block => block.kind === "field" && block.id === typing);
+        if (written >= 0)
+            page = all.filter(begin => begin <= rows.itemAt(written).y).length - 1;
     }
 
-    clip: true
+    onBlocksChanged: isLaidOut = false
     onHeightChanged: Qt.callLater(part)
 
     DragHandler {
@@ -56,22 +64,34 @@ Item {
         }
     }
 
-    Column {
-        id: column
+    // A page ends where the next one begins, so nothing of that one is seen here.
+    Item {
         width: parent.width
-        y: -(root.begins[root.page] ?? 0)
-        onHeightChanged: Qt.callLater(root.part)
+        height: Math.min(parent.height, (root.begins[root.page + 1] ?? Infinity) - (root.begins[root.page] ?? 0))
+        clip: true
 
-        Repeater {
-            id: rows
-            model: root.blocks
+        Column {
+            id: column
+            width: parent.width
+            y: -(root.begins[root.page] ?? 0)
+            onPositioningComplete: {
+                root.isLaidOut = true;
+                Qt.callLater(root.part);
+            }
 
-            Loader {
-                id: slot
-                required property var modelData
-                readonly property var block: modelData
-                width: column.width
-                sourceComponent: ({ text: text, field: field, row: row, button: button })[block.kind]
+            Repeater {
+                id: rows
+                model: root.blocks
+
+                Loader {
+                    id: slot
+                    required property var modelData
+                    readonly property var block: modelData
+                    width: column.width
+                    sourceComponent: ({
+                        text: text, field: field, choice: choice, switch: toggle, row: row, button: button
+                    })[block.kind]
+                }
             }
         }
     }
@@ -93,7 +113,30 @@ Item {
             typed: root.typed
             isTyping: root.typing === parent.block.id
             onTypingIn: root.typingIn(parent.block.id)
-            onDone: root.tapped(parent.block.act)
+            onDone: {
+                if (parent.block.act)
+                    root.tapped(parent.block.act);
+                else
+                    root.typingIn("");
+            }
+        }
+    }
+
+    Component {
+        id: choice
+        Choice {
+            block: parent.block
+            onTapped: act => root.tapped(act)
+        }
+    }
+
+    Component {
+        id: toggle
+        Option {
+            text: parent.block.text
+            taken: parent.block.on
+            isRound: false
+            onTapped: root.tapped(parent.block.act)
         }
     }
 

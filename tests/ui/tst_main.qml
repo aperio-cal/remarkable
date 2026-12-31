@@ -84,7 +84,7 @@ Item {
         }
 
         function test_what_is_typed_goes_along() {
-            const field = { kind: "field", id: "city", label: "City", value: "", act: { do: "find_zone" } };
+            const field = { kind: "field", id: "city", label: "City", value: "", input: "text", act: { do: "find_zone" } };
             say({ name: "c", title: "C", body: [field, row("One")] });
             const input = () => find(main, item => item.acceptableInput !== undefined);
             mouseClick(input());
@@ -101,6 +101,71 @@ Item {
             // Another screen begins anew.
             say({ name: "d", title: "D", body: [field] });
             compare(input().text, "");
+        }
+
+        function test_a_form_with_everything() {
+            const act = name => ({ do: "take_zone", zone: name });
+            const field = (id, input) => ({
+                kind: "field", id: id, label: id, hint: "About " + id, value: "", input: input
+            });
+            const option = (text, taken) => ({ text: text, taken: taken, act: act(text) });
+            const button = { kind: "button", text: "Go", act: act("Go") };
+            const screen = {
+                name: "g", title: "G", back: { text: "Back", act: { do: "back" } },
+                body: [
+                    { kind: "choice", label: "Which", options: [option("One", false), option("Two", true)] },
+                    { kind: "switch", text: "On", on: true, act: act("Off") },
+                    field("name", "text"), field("password", "secret"), field("port", "number"), button
+                ],
+                notice: "It did not work"
+            };
+            say(screen);
+            for (const [text, sent] of [["One", act("One")], ["On", act("Off")], ["Back", { do: "back" }]]) {
+                mouseClick(textItem(text));
+                compare(lastSent().tapped.act, sent);
+            }
+            verify(textItem("It did not work"));
+            const inputs = [];
+            find(main, item => {
+                if (item.acceptableInput !== undefined)
+                    inputs.push(item);
+                return false;
+            });
+            compare(inputs.length, 3);
+            mouseClick(inputs[1]);
+            keyClick("x");
+            compare(inputs[1].displayText.length, 1);
+            verify(inputs[1].displayText !== "x");
+            // Done there only puts the keyboard away.
+            const count = loader().sent.length;
+            keyClick(Qt.Key_Return);
+            compare(loader().sent.length, count);
+            verify(!inputs[1].activeFocus);
+            mouseClick(textItem("Go"));
+            compare(lastSent(), { tapped: { act: act("Go"), typed: { password: "x" } } });
+            // A screen without a way back, and with nothing to say, has room for more.
+            const body = find(main, item => item.pageCount !== undefined);
+            const height = body.height;
+            say({ name: "h", title: "H", body: [] });
+            verify(body.height > height);
+        }
+
+        function test_the_field_in_use_stays_in_sight() {
+            const rows = Array.from({ length: 13 }, (_, n) => row("Row " + n));
+            const field = { kind: "field", id: "last", label: "Last", value: "", input: "text" };
+            say({ name: "i", title: "I", body: [...rows, field, row("After")] });
+            const body = find(main, item => item.pageCount !== undefined);
+            const input = find(main, item => item.acceptableInput !== undefined);
+            const seen = find(body, item => item.clip);
+            while (input.mapToItem(body, 0, 0).y + input.height > seen.height)
+                body.turn(1);
+            mouseClick(input);
+            // As if the keyboard came.
+            tablet.height = 900;
+            wait(50);
+            const top = input.mapToItem(body, 0, 0).y;
+            verify(top >= 0 && top + input.height <= body.height);
+            tablet.height = 1696;
         }
 
         function test_a_long_list_is_in_pages_and_no_line_is_cut() {
@@ -129,6 +194,27 @@ Item {
             compare(body.page, 1);
             mouseDrag(body, body.width / 2, 200, 0, 300);
             compare(body.page, 0);
+        }
+
+        function test_what_is_said_on_a_later_page_leaves_it_there() {
+            const screen = { name: "j", title: "J", body: Array.from({ length: 40 }, (_, n) => row("Row " + n)) };
+            say(screen);
+            const body = find(main, item => item.pageCount !== undefined);
+            const count = body.pageCount;
+            body.turn(1);
+            say(Object.assign({ notice: "It did not work" }, screen));
+            verify(body.pageCount >= count);
+            compare(body.page, 1);
+        }
+
+        function test_nothing_of_the_next_page_is_seen() {
+            const much = { kind: "text", text: "A long text. ".repeat(60) };
+            say({ name: "k", title: "K", body: [much, much, much] });
+            const body = find(main, item => item.pageCount !== undefined);
+            verify(body.pageCount > 1);
+            const seen = find(body, item => item.clip);
+            compare(seen.height, body.begins[1]);
+            verify(seen.height < body.height);
         }
 
         function test_every_screen_of_the_app_is_drawn() {

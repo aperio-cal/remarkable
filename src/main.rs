@@ -2,20 +2,12 @@
 //! terminal instead.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use anyhow::{bail, Context};
-use aperio_host::{HostEvent, HostObserver};
 use aperio_remarkable::screen::Screen;
-use aperio_remarkable::{text, App};
+use aperio_remarkable::text;
 
 const HOW: &str = "aperio --text <folder> [language]";
-
-struct Deaf;
-
-impl HostObserver for Deaf {
-    fn told(&self, _: HostEvent) {}
-}
 
 fn main() -> anyhow::Result<()> {
     let mut arguments = std::env::args_os().skip(1);
@@ -30,9 +22,8 @@ fn main() -> anyhow::Result<()> {
     };
     let dir: PathBuf = arguments.next().context(HOW)?.into();
     let language = arguments.next().unwrap_or_default();
-    let app = App::new(dir, Arc::new(Deaf));
     let (input, out) = (std::io::stdin().lock(), std::io::stdout().lock());
-    text::run(app, &language.to_string_lossy(), draw, input, out)
+    text::run(dir, &language.to_string_lossy(), draw, input, out)
 }
 
 /// The folder of a package is replaced with every version, so the data is not beside the program.

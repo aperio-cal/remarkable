@@ -92,15 +92,14 @@ dependencies = [
 
 [[package]]
 name = "adapter-ews"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/ews?tag=v0.3.1#0f9a67c2b6c431b9e7b1c4b1948dd556196096fe"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/ews?tag=v0.3.2#375709c8ab4294d3dacc8cd0a7a6622bd0327f97"
 dependencies = [
  "async-trait",
  "base64",
  "cal-core",
  "chrono",
  "futures",
- "iana-time-zone",
  "ical-mapping",
  "microsoft-patterns",
  "microsoft-zones",
@@ -119,8 +118,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-ews-plugin"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/ews?tag=v0.3.1#0f9a67c2b6c431b9e7b1c4b1948dd556196096fe"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/ews?tag=v0.3.2#375709c8ab4294d3dacc8cd0a7a6622bd0327f97"
 dependencies = [
  "adapter-ews",
  "chrono",

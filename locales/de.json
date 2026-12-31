@@ -5,14 +5,21 @@
     "search": "Stadt suchen",
     "change": "Zeitzone ändern"
   },
+  "join": {
+    "title": "Dem Abgleich beitreten",
+    "why": "Aperio holt Kalender, Aufgaben und Konten vom Abgleich deiner anderen Geräte. Gib denselben Ort und dieselbe Passphrase ein wie dort.",
+    "where": "Ort des Datensatzes",
+    "signedOut": "Diese Konten brauchen noch eine Anmeldung: {{names}}."
+  },
   "home": {
     "title": "Aperio",
-    "empty": "Hier ist noch nichts eingerichtet.",
+    "empty": "Hier ist noch nichts eingerichtet. Wenn du Aperio schon auf einem anderen Gerät benutzt, tritt dem Abgleich bei.",
     "holds": "{{calendars}} Kalender, {{lists}} Aufgabenlisten",
     "zone": "Zeitzone: {{zone}}",
     "version": "Version {{version}}, Kern {{core}}"
   },
   "failed": {
     "title": "Aperio konnte nicht starten"
-  }
+  },
+  "back": "Zurück"
 }

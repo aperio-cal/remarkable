@@ -3,49 +3,87 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use aperio_host::HostObserver;
+use aperio_host::{HostEvent, HostObserver};
 use cal_core::event_zone_form::{EdgePick, ZoneFormKind};
-use cal_core::message::key;
+use cal_core::failure_words::{read_failed, write_failed_said, Failure};
+use cal_core::message::{key, Message};
 use cal_core::zone_list::{RegionName, ZoneRegion};
 use cal_core::zone_picker::{zone_picker, ZonesAsked};
 use cal_core::{CalendarZones, Zone};
 use chrono::Utc;
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{json, Value};
 
-use crate::screen::{Act, Block, Screen, Sent, Typed};
+use crate::engine::{Answer, Engine};
+use crate::errand::{Come, Errand};
+use crate::join::Join;
+use crate::screen::{Act, Back, Block, Input, Screen, Sent, Typed};
 use crate::words::Words;
-use crate::{zone, Engine};
+use crate::zone;
+
+/// What the app is told from beside: whoever runs it hands it back with [`App::hear`].
+pub enum News {
+    /// Something is another now.
+    Told(HostEvent),
+    /// What was sent off is answered.
+    Came(Answer<Value>),
+}
+
+/// Takes the news, from any thread.
+type Ear = Arc<dyn Fn(News) + Send + Sync>;
+
+struct Listener(Ear);
+
+impl HostObserver for Listener {
+    fn told(&self, event: HostEvent) {
+        (self.0)(News::Told(event));
+    }
+}
 
 pub struct App {
     dir: PathBuf,
-    observer: Arc<dyn HostObserver>,
-    words: Words,
+    ear: Ear,
+    pub(crate) words: Words,
     /// Opened once the time zone is known: the core asks for it as it starts.
     engine: Option<Engine>,
-    place: Place,
+    pub(crate) place: Place,
+    /// What is under way.
+    errand: Option<Errand>,
+    /// What came of the last tap, until the next one.
+    pub(crate) notice: Option<String>,
 }
 
 /// Where one is.
-#[derive(Debug, PartialEq)]
-enum Place {
+pub(crate) enum Place {
     /// Choosing the time zone, by what was typed.
     Zone {
         query: String,
     },
     Home,
+    Join(Box<Join>),
     /// It cannot start, for this reason.
     Failed(String),
 }
 
+/// How the sync stands, in words (`host_core::sync_actions::SyncPage`).
+#[derive(Deserialize)]
+struct SyncPage {
+    current: Option<String>,
+    state: Message,
+    through: Option<Message>,
+}
+
 impl App {
     /// What it keeps is in `dir`. Nothing is opened before the interface is there.
-    pub fn new(dir: PathBuf, observer: Arc<dyn HostObserver>) -> Self {
+    pub fn new(dir: PathBuf, ear: impl Fn(News) + Send + Sync + 'static) -> Self {
         Self {
             dir,
-            observer,
+            ear: Arc::new(ear),
             words: Words::of(""),
             engine: None,
             place: Place::Home,
+            errand: None,
+            notice: None,
         }
     }
 
@@ -60,26 +98,120 @@ impl App {
                     self.start();
                 }
             }
-            Sent::Tapped { act, typed } => self.tapped(act, &typed),
+            // One thing after the other.
+            Sent::Tapped { .. } if self.is_busy() => {}
+            Sent::Tapped { act, typed } => {
+                self.notice = None;
+                if let Err(failure) = self.tapped(act, &typed) {
+                    self.notice = Some(self.words.say(&read_failed(&failure)));
+                }
+            }
         }
     }
 
-    fn tapped(&mut self, act: Act, typed: &Typed) {
-        match act {
-            Act::ChangeZone => {
-                self.place = Place::Zone {
-                    query: String::new(),
+    pub fn hear(&mut self, news: News) {
+        match news {
+            News::Told(HostEvent::SyncStatus(news)) if !news.said.0.is_empty() => {
+                self.notice = Some(self.words.say(&news.said));
+            }
+            News::Told(_) => {}
+            News::Came(answer) => {
+                if let Some(errand) = self.errand.take() {
+                    self.go_on(errand.came(answer));
                 }
             }
-            Act::FindZone => {
+        }
+    }
+
+    /// Whether something is under way that will be heard of.
+    pub fn is_busy(&self) -> bool {
+        let errand = self.errand.as_ref();
+        errand.is_some_and(|errand| errand.question.is_none())
+    }
+
+    /// Send what is new here before the app ends.
+    pub fn leave(&self) {
+        if let Some(engine) = &self.engine {
+            engine.leave();
+        }
+    }
+
+    fn tapped(&mut self, act: Act, typed: &Typed) -> Answer<()> {
+        if let Place::Join(join) = &mut self.place {
+            join.take(typed);
+        }
+        match (act, &self.engine, &mut self.place) {
+            (Act::Answer { choice }, ..) => {
+                if let Some(errand) = self.errand.take() {
+                    self.go_on(errand.answered(choice));
+                }
+            }
+            (Act::ChangeZone, ..) => {
+                self.place = Place::Zone {
+                    query: String::new(),
+                };
+            }
+            (Act::FindZone, ..) => {
                 let query = typed.get("city").cloned().unwrap_or_default();
                 self.place = Place::Zone { query };
             }
-            Act::TakeZone { zone } => match zone::keep(&self.dir, &zone) {
+            (Act::TakeZone { zone }, ..) => match zone::keep(&self.dir, &zone) {
                 Ok(()) => self.start(),
                 Err(err) => self.place = Place::Failed(format!("{err:#}")),
             },
+            (Act::Back, ..) => self.place = Place::Home,
+            (Act::OpenJoin, Some(engine), _) => {
+                self.place = Place::Join(Box::new(Join::open(engine, &self.words)?));
+            }
+            (Act::JoinKind { kind }, Some(engine), Place::Join(join)) => {
+                join.take_kind(&kind, engine, &self.words)?;
+            }
+            (Act::Set { field, value }, _, Place::Join(join)) => join.set(&field, value),
+            (Act::Join, _, Place::Join(join)) => {
+                let errand = join.errand(&self.words);
+                self.run(errand);
+            }
+            (Act::SyncNow, ..) => self.run(Errand {
+                call: "sync_now",
+                arguments: json!({ "trigger": "manual" }),
+                busy: self.words.text("dialogs.settings.sync.syncing"),
+                through: |app, answer| {
+                    if let Err(failure) = answer {
+                        app.failed_to_write(&failure);
+                    }
+                },
+                said: None,
+                question: None,
+            }),
+            // From a screen that is not there any more.
+            _ => {}
         }
+        Ok(())
+    }
+
+    fn go_on(&mut self, come: Come) {
+        match come {
+            Come::On(errand) if errand.question.is_some() => self.errand = Some(errand),
+            Come::On(errand) => self.run(errand),
+            Come::Stopped(why) => {
+                self.notice = Some(self.words.say(&why)).filter(|why| !why.is_empty());
+            }
+            Come::Through(through, answer) => through(self, answer),
+        }
+    }
+
+    fn run(&mut self, errand: Errand) {
+        let Some(engine) = &self.engine else { return };
+        let ear = self.ear.clone();
+        engine.send(errand.call, &errand.arguments(), move |answer| {
+            ear(News::Came(answer));
+        });
+        self.errand = Some(errand);
+    }
+
+    /// Something that was to be written, or sent, was not.
+    pub(crate) fn failed_to_write(&mut self, failure: &Failure) {
+        self.notice = Some(self.words.say(&write_failed_said(failure)));
     }
 
     /// Open the engine on the clock of the zone that was chosen; ask for one where none was.
@@ -92,10 +224,12 @@ impl App {
             };
             zone::run_on(name);
             self.words.clock = Zone::named(name).unwrap_or(Zone::UTC);
-            Engine::open(&self.dir, self.observer.clone()).map(Some)
+            let engine = Engine::open(&self.dir, Arc::new(Listener(self.ear.clone())))?;
+            Ok(Some(engine))
         });
         self.place = match opened {
             Ok(Some(engine)) => {
+                engine.is_looked_at();
                 self.engine = Some(engine);
                 Place::Home
             }
@@ -108,13 +242,33 @@ impl App {
 
     /// What is to be seen now.
     pub fn screen(&self) -> Screen {
-        match &self.place {
-            Place::Zone { query } => self.zones(query),
-            Place::Home => self
-                .home()
-                .unwrap_or_else(|err| self.failed(&format!("{err:#}"))),
-            Place::Failed(reason) => self.failed(reason),
-        }
+        let question = self.errand.as_ref().and_then(|it| it.question.as_ref());
+        let mut screen = match (question, &self.place) {
+            (Some(question), _) => question.screen(&self.words),
+            (None, Place::Zone { query }) => self.zones(query),
+            (None, Place::Home) => self.home().unwrap_or_else(|failure| {
+                let why = self.words.say(&read_failed(&failure));
+                self.failed(&why)
+            }),
+            (None, Place::Join(join)) => Screen {
+                back: self.back(),
+                ..join.screen(&self.words)
+            },
+            (None, Place::Failed(reason)) => self.failed(reason),
+        };
+        screen.notice = match &self.errand {
+            Some(errand) if errand.question.is_none() => Some(errand.busy.clone()),
+            _ => self.notice.clone(),
+        };
+        screen
+    }
+
+    fn back(&self) -> Option<Back> {
+        // There is nothing behind the first question.
+        self.engine.is_some().then(|| Back {
+            text: self.words.own("back"),
+            act: Act::Back,
+        })
     }
 
     fn zones(&self, query: &str) -> Screen {
@@ -134,17 +288,21 @@ impl App {
             name: words.text(&format!("dialogs.seriesTimeZone.region.{}", region.word())),
         });
         let found = zone_picker(&asked, query, regions.into()).expect("each region is named");
-        let mut body = vec![
-            Block::Text {
-                text: words.own("zone.why"),
-            },
-            Block::Field {
-                id: "city",
-                label: words.own("zone.search"),
-                value: query.to_owned(),
-                act: Act::FindZone,
-            },
-        ];
+        let mut screen = Screen {
+            name: "zone",
+            title: words.own("zone.title"),
+            back: self.back(),
+            ..Screen::default()
+        };
+        screen.text(words.own("zone.why"));
+        screen.body.push(Block::Field {
+            id: "city".into(),
+            label: words.own("zone.search"),
+            hint: None,
+            value: query.to_owned(),
+            input: Input::Text,
+            act: Some(Act::FindZone),
+        });
         let rows = found.rows.into_iter().filter_map(|row| match row.pick {
             EdgePick::Zone { zone: Some(zone) } => Some(Block::Row {
                 text: words.say(&row.text),
@@ -153,90 +311,113 @@ impl App {
             // "No zone of its own" is what an event may have, but no tablet.
             _ => None,
         });
-        let before = body.len();
-        body.extend(rows);
-        if body.len() == before {
-            body.push(Block::Text {
-                text: words.say(&found.count),
-            });
+        let before = screen.body.len();
+        screen.body.extend(rows);
+        if screen.body.len() == before {
+            screen.text(words.say(&found.count));
         }
-        Screen {
-            name: "zone",
-            title: words.own("zone.title"),
-            body,
-            ..Screen::default()
-        }
+        screen
     }
 
-    fn home(&self) -> anyhow::Result<Screen> {
+    fn home(&self) -> Answer<Screen> {
         let words = &self.words;
-        let mut body = Vec::new();
-        let mut text = |text| body.push(Block::Text { text });
+        let mut screen = Screen {
+            name: "home",
+            title: words.own("home.title"),
+            ..Screen::default()
+        };
         if let Some(engine) = &self.engine {
-            if engine.call("is_fresh_instance", &json!({}))? == json!(true) {
-                text(words.own("home.empty"));
+            let sync: SyncPage = engine.ask("sync_page", &json!({ "lang": words.language }))?;
+            if engine.ask("is_fresh_instance", &json!({}))? {
+                screen.text(words.own("home.empty"));
+            } else {
+                let many = |name| -> Answer<u32> {
+                    let rows: Vec<Value> = engine.ask(name, &json!({}))?;
+                    Ok(rows.len().try_into().unwrap_or(u32::MAX))
+                };
+                let holds = key("home.holds")
+                    .with("calendars", many("list_calendars")?)
+                    .with("lists", many("list_task_lists")?);
+                screen.text(words.own_with(&holds.into()));
+                screen.text(words.say(&sync.state));
+                screen.text(words.say(&sync.through.unwrap_or_default()));
             }
-            let many = |name| -> anyhow::Result<u32> {
-                let rows = engine.call(name, &json!({}))?;
-                Ok(rows.as_array().map_or(0, Vec::len).try_into()?)
-            };
-            let holds = key("home.holds")
-                .with("calendars", many("list_calendars")?)
-                .with("lists", many("list_task_lists")?);
-            text(words.own_with(&holds.into()));
+            match sync.current {
+                Some(_) => screen.button(words.text("dialogs.settings.sync.syncNow"), Act::SyncNow),
+                None => screen.button(words.own("join.title"), Act::OpenJoin),
+            }
         }
         let zone = key("home.zone").with("zone", words.clock.name());
-        text(words.own_with(&zone.into()));
+        screen.text(words.own_with(&zone.into()));
+        screen.button(words.own("zone.change"), Act::ChangeZone);
         let version = key("home.version")
             .with("version", env!("CARGO_PKG_VERSION"))
             .with("core", cal_core::VERSION);
-        text(words.own_with(&version.into()));
-        body.push(Block::Button {
-            text: words.own("zone.change"),
-            act: Act::ChangeZone,
-        });
-        Ok(Screen {
-            name: "home",
-            title: words.own("home.title"),
-            body,
-            ..Screen::default()
-        })
+        screen.text(words.own_with(&version.into()));
+        Ok(screen)
     }
 
     fn failed(&self, reason: &str) -> Screen {
-        Screen {
+        let mut screen = Screen {
             name: "failed",
             title: self.words.own("failed.title"),
-            body: vec![Block::Text {
-                text: reason.to_owned(),
-            }],
             ..Screen::default()
-        }
+        };
+        screen.text(reason.to_owned());
+        screen
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use aperio_host::HostEvent;
+    use std::path::Path;
+    use std::sync::mpsc::{channel, Receiver};
+    use std::sync::Mutex;
 
     use super::*;
 
-    struct Deaf;
+    /// The clock is one for the whole process, so who sets it goes alone.
+    static CLOCK: Mutex<()> = Mutex::new(());
 
-    impl HostObserver for Deaf {
-        fn told(&self, _: HostEvent) {}
+    /// The app, and somebody who uses it.
+    struct Device {
+        app: App,
+        news: Receiver<News>,
     }
 
-    fn hello() -> Sent {
-        Sent::Hello {
-            language: "de_DE".into(),
+    impl Device {
+        fn new(dir: &Path) -> Self {
+            let (told, news) = channel();
+            let app = App::new(dir.to_owned(), move |news| {
+                let _ = told.send(news);
+            });
+            let mut device = Self { app, news };
+            device.app.take(Sent::Hello {
+                language: "de_DE".into(),
+            });
+            device
         }
-    }
 
-    fn tap(act: Act) -> Sent {
-        Sent::Tapped {
-            act,
-            typed: Typed::new(),
+        fn in_berlin(dir: &Path) -> Self {
+            zone::keep(dir, "Europe/Berlin").unwrap();
+            let device = Self::new(dir);
+            assert_eq!(device.app.screen().name, "home");
+            device
+        }
+
+        fn tap(&mut self, act: Act) -> Screen {
+            self.type_and_tap(&[], act)
+        }
+
+        /// What is to be seen once all of it is through.
+        fn type_and_tap(&mut self, typed: &[(&str, &str)], act: Act) -> Screen {
+            let typed = typed.iter().map(|(id, it)| ((*id).into(), (*it).into()));
+            let typed = typed.collect();
+            self.app.take(Sent::Tapped { act, typed });
+            while self.app.is_busy() {
+                self.app.hear(self.news.recv().unwrap());
+            }
+            self.app.screen()
         }
     }
 
@@ -248,87 +429,136 @@ mod tests {
         rows.collect()
     }
 
-    /// One test, as the clock is one for the whole process.
+    fn says(screen: &Screen, said: &str) -> bool {
+        let text = Block::Text { text: said.into() };
+        screen.body.contains(&text)
+    }
+
     #[test]
     fn it_asks_for_the_zone_once_and_starts_on_its_clock() {
+        let _alone = CLOCK.lock().unwrap_or_else(|err| err.into_inner());
         let dir = tempfile::tempdir().unwrap();
-        let app = || App::new(dir.path().to_owned(), Arc::new(Deaf));
-        let mut first = app();
-        first.take(hello());
-        let screen = first.screen();
+        let mut first = Device::new(dir.path());
+        let screen = first.app.screen();
         assert_eq!(
             (screen.name, screen.title.as_str()),
             ("zone", "Wo bist du?")
         );
+        assert_eq!(screen.back, None);
         // The groups, each with a zone behind it.
         assert!(rows(&screen).len() > 40);
         assert!(!dir.path().join("aperio.sqlite").exists());
 
-        first.take(Sent::Tapped {
-            act: Act::FindZone,
-            typed: [("city".to_owned(), "berl".to_owned())].into(),
-        });
-        let screen = first.screen();
+        let screen = first.type_and_tap(&[("city", "berl")], Act::FindZone);
         let berlin = Act::TakeZone {
             zone: "Europe/Berlin".into(),
         };
         assert!(rows(&screen)[0].0.starts_with("Berlin, Europa, UTC+0"));
         assert_eq!(rows(&screen)[0].1, &berlin);
 
-        first.take(tap(berlin));
-        let screen = first.screen();
+        let screen = first.tap(berlin);
         assert_eq!(screen.name, "home");
-        let zone = Block::Text {
-            text: "Zeitzone: Europe/Berlin".into(),
-        };
-        assert!(screen.body.contains(&zone));
+        assert!(says(&screen, "Zeitzone: Europe/Berlin"));
         #[cfg(unix)]
         assert_eq!(
             ical_mapping::zone_definitions::device_zone(),
             Some("Europe/Berlin")
         );
 
-        // Another one, while it runs.
-        first.take(tap(Act::ChangeZone));
-        assert_eq!(first.screen().name, "zone");
-        first.take(tap(Act::TakeZone {
+        // Another one, while it runs. This time there is a way back.
+        assert_eq!(first.tap(Act::ChangeZone).name, "zone");
+        assert_eq!(first.tap(Act::Back).name, "home");
+        first.tap(Act::ChangeZone);
+        let screen = first.tap(Act::TakeZone {
             zone: "Pacific/Auckland".into(),
-        }));
-        assert_eq!(first.screen().name, "home");
-        assert_eq!(first.words.clock.name(), "Pacific/Auckland");
+        });
+        assert_eq!(screen.name, "home");
+        assert_eq!(first.app.words.clock.name(), "Pacific/Auckland");
         drop(first);
 
         // The next start knows it.
-        let mut next = app();
-        next.take(hello());
-        assert_eq!(next.screen().name, "home");
-        assert_eq!(next.words.clock.name(), "Pacific/Auckland");
+        let next = Device::new(dir.path());
+        assert_eq!(next.app.screen().name, "home");
+        assert_eq!(next.app.words.clock.name(), "Pacific/Auckland");
     }
 
     #[test]
     fn a_city_nobody_knows_says_so() {
         let dir = tempfile::tempdir().unwrap();
-        let mut app = App::new(dir.path().to_owned(), Arc::new(Deaf));
-        app.take(hello());
-        app.take(Sent::Tapped {
-            act: Act::FindZone,
-            typed: [("city".to_owned(), "xyzzy".to_owned())].into(),
-        });
-        let said = "Keine Zeitzone passt zu „xyzzy“.";
-        let last = app.screen().body.pop();
-        assert_eq!(last, Some(Block::Text { text: said.into() }));
+        let mut device = Device::new(dir.path());
+        let screen = device.type_and_tap(&[("city", "xyzzy")], Act::FindZone);
+        assert!(says(&screen, "Keine Zeitzone passt zu „xyzzy“."));
     }
 
     #[test]
     fn what_keeps_it_from_starting_is_said() {
+        let _alone = CLOCK.lock().unwrap_or_else(|err| err.into_inner());
         let dir = tempfile::tempdir().unwrap();
         zone::keep(dir.path(), "Europe/Berlin").unwrap();
         // No database, and none can be made.
         std::fs::create_dir(dir.path().join("aperio.sqlite")).unwrap();
-        let mut app = App::new(dir.path().to_owned(), Arc::new(Deaf));
-        app.take(hello());
-        let screen = app.screen();
+        let screen = Device::new(dir.path()).app.screen();
         assert_eq!(screen.title, "Aperio konnte nicht starten");
         assert!(!screen.body.is_empty());
+    }
+
+    /// Two tablets: the first begins a dataset in a folder, the second joins it there, with
+    /// everything it asks on the way.
+    #[test]
+    fn a_second_device_joins_the_sync_of_the_first() {
+        let _alone = CLOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let [place, one, two] = [(); 3].map(|()| tempfile::tempdir().unwrap());
+        let place = place.path().to_str().unwrap();
+        let folder = Act::JoinKind {
+            kind: "local".into(),
+        };
+
+        let mut first = Device::in_berlin(one.path());
+        assert!(says(
+            &first.app.screen(),
+            &first.app.words.own("home.empty")
+        ));
+        let screen = first.tap(Act::OpenJoin);
+        assert_eq!(screen.name, "join");
+        let screen = first.tap(folder.clone());
+        let path = screen.body.iter().find_map(|block| match block {
+            Block::Field { id, .. } if id.starts_with("form.") => Some(id.clone()),
+            _ => None,
+        });
+        let path = path.expect("a folder has a path");
+        let typed = [(path.as_str(), place), ("passphrase", "sesame")];
+        let screen = first.type_and_tap(&typed, Act::Join);
+        assert_eq!(screen.name, "home", "{screen:?}");
+        let begun = "Neuen Datensatz auf diesem Ziel angelegt.";
+        assert_eq!(screen.notice.as_deref(), Some(begun));
+        let screen = first.tap(Act::SyncNow);
+        assert_eq!(screen.name, "home");
+
+        // Without its passphrase the dataset says so, and what was typed is still there.
+        let mut second = Device::in_berlin(two.path());
+        second.tap(Act::OpenJoin);
+        second.tap(folder);
+        let screen = second.type_and_tap(&[(path.as_str(), place)], Act::Join);
+        assert_eq!(screen.name, "join");
+        let encrypted = "Dieser Datensatz ist verschlüsselt.";
+        assert!(screen.notice.unwrap().starts_with(encrypted));
+        let has_path = |block: &Block| matches!(block, Block::Field { id, value, .. } if *id == path && value == place);
+        assert!(screen.body.iter().any(has_path));
+
+        // With it, it asks before it goes on. Whoever takes nothing is back at the form.
+        let screen = second.type_and_tap(&[("passphrase", "sesame")], Act::Join);
+        assert_eq!(screen.name, "question");
+        assert_eq!(screen.title, "Diesem Datensatz beitreten?");
+        assert_eq!(second.tap(Act::Answer { choice: None }).name, "join");
+        let screen = second.tap(Act::Join);
+        let yes = screen.body.iter().find_map(|block| match block {
+            Block::Button { text, act } if text == "Beitreten" => Some(act.clone()),
+            _ => None,
+        });
+        let screen = second.tap(yes.expect("one can agree"));
+        assert_eq!(screen.name, "home");
+        let joined = "Dem Datensatz auf diesem Ziel beigetreten.";
+        assert_eq!(screen.notice.as_deref(), Some(joined));
+        second.app.leave();
     }
 }

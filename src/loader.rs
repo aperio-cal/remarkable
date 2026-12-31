@@ -6,14 +6,13 @@
 
 use std::io::{Error, ErrorKind, Read};
 use std::path::Path;
-use std::sync::mpsc::{channel, Sender};
+use std::sync::mpsc::channel;
 use std::sync::Arc;
 
-use aperio_host::{HostEvent, HostObserver};
 use socket2::{Domain, SockAddr, Socket, Type};
 
 use crate::screen::{Screen, Sent};
-use crate::App;
+use crate::{App, News};
 
 /// Messages of AppLoad's own have kinds from here on: an interface came or went.
 const OF_THE_LOADER: u32 = 0xFFFF_FFF0;
@@ -31,19 +30,9 @@ const LONGEST: usize = 1024 * 1024;
 /// What the app waits for.
 enum Heard {
     Sent(Sent),
-    /// Something in the engine is another now.
-    Changed,
+    News(News),
     /// The interface is gone for good.
     Over,
-}
-
-struct Ear(Sender<Heard>);
-
-impl HostObserver for Ear {
-    fn told(&self, _: HostEvent) {
-        // Nobody listens any more: the app ends.
-        let _ = self.0.send(Heard::Changed);
-    }
 }
 
 /// Run the app for the interface behind the socket at `path`, until that is gone.
@@ -64,7 +53,10 @@ pub fn run(path: &Path, dir: &Path) -> anyhow::Result<()> {
     });
 
     let pictures = dir.join("pictures");
-    let mut app = App::new(dir.to_owned(), Arc::new(Ear(told)));
+    let mut app = App::new(dir.to_owned(), move |news| {
+        // Nobody listens any more once the app ends.
+        let _ = told.send(Heard::News(news));
+    });
     let mut shown: Option<Screen> = None;
     let mut number = 0;
     while let Ok(first) = heard.recv() {
@@ -76,8 +68,11 @@ pub fn run(path: &Path, dir: &Path) -> anyhow::Result<()> {
                     is_new |= matches!(sent, Sent::Hello { .. });
                     app.take(sent);
                 }
-                Heard::Changed => {}
-                Heard::Over => return Ok(()),
+                Heard::News(news) => app.hear(news),
+                Heard::Over => {
+                    app.leave();
+                    return Ok(());
+                }
             }
         }
         let screen = app.screen();
