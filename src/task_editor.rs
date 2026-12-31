@@ -722,14 +722,15 @@ impl Editor for TaskEditor {
 
     fn take(&mut self, typed: &Typed, words: &Words) {
         let screen = self.screen(words);
+        let interval = self.shown().repeat.and_then(|repeat| repeat.interval);
+        let interval = interval.map_or(1..=1, |it| it.least..=it.most);
         for (id, text) in typed.iter().filter(|(id, _)| screen.has_field(id)) {
             let repeat = &mut self.form.repeat;
             match id.as_str() {
                 "title" => self.form.title.clone_from(text),
                 "description" => self.form.description.clone_from(text),
                 "repeat.interval" => {
-                    let least = u32::from(repeat.placement == RecurrencePlacement::Schedule);
-                    let typed = number_typed(text, least, u32::MAX);
+                    let typed = number_typed(text, *interval.start(), *interval.end());
                     repeat.interval = typed.unwrap_or(repeat.interval);
                 }
                 "repeat.count" => {
@@ -805,7 +806,8 @@ impl Editor for TaskEditor {
     }
 
     fn save(&mut self, words: &Words) -> Result<Errand, Message> {
-        // The typed one goes along, and must not be added once more meanwhile.
+        // The typed one goes along, and must not be added once more where the form stays.
+        self.added += usize::from(!self.subtask.trim().is_empty());
         self.subtasks = self.new_subtasks();
         self.subtask.clear();
         let save = json!({

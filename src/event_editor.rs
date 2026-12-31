@@ -520,6 +520,11 @@ impl Editor for EventEditor {
 
     fn take(&mut self, typed: &Typed, words: &Words) {
         let screen = self.screen(words);
+        let most = match self.shown().repeat {
+            RepeatFieldShown::Fields { fields, .. } => fields.interval.map_or(1, |it| it.most),
+            _ => 1,
+        };
+        let most = most.max(self.form.repeat.interval);
         for (id, text) in typed.iter().filter(|(id, _)| screen.has_field(id)) {
             let repeat = &self.form.repeat;
             match id.as_str() {
@@ -528,7 +533,7 @@ impl Editor for EventEditor {
                 "description" => self.form.description.clone_from(text),
                 CITY => self.city.clone_from(text),
                 "repeat.interval" => {
-                    let typed = number_typed(text, 1, u32::MAX);
+                    let typed = number_typed(text, 1, most);
                     if let Some(every) = typed.filter(|every| *every != repeat.interval) {
                         self.repeat(EventRepeatChange::Interval(every), &Said::default());
                     }
@@ -819,6 +824,8 @@ fn carried(app: &mut App, answer: Answer<Value>) {
             let errand = carry(&json!(rest), &app.words);
             app.run(errand.begins_with(question, goes_on));
         }
+        // Where nothing went along, what was said of the save still stands there.
+        Ok(Carried { said, .. }) if said.0.is_empty() => {}
         Ok(Carried { said, .. }) => app.say(&said),
         Err(failure) => app.failed_to_write(&failure),
     }

@@ -160,6 +160,20 @@ fn what_was_typed_is_not_lost_without_a_word() {
 }
 
 #[test]
+fn a_typed_subtask_goes_along_once() {
+    let (mut device, _) = Device::new(today());
+    device.tap(Act::NewTask { day: None });
+    // There is no title yet, so the form stays, with the subtask among those to create.
+    let screen = device.type_and_tap(&[("subtask.0", "Eimer holen")], Act::Save);
+    assert_eq!(screen.title, "Neue Aufgabe");
+    assert!(screen.has_field("subtask.1"));
+    device.type_and_tap(&[("title", "Fegen")], Act::Save);
+    let screen = device.tap(Act::OpenTasks);
+    let subtasks = titles(&screen).into_iter();
+    assert_eq!(subtasks.filter(|title| *title == "Eimer holen").count(), 1);
+}
+
+#[test]
 fn a_day_that_was_set_can_be_removed() {
     let (mut device, _) = Device::new(today());
     device.tap(Act::OpenTasks);

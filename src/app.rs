@@ -174,10 +174,12 @@ impl App {
             }
             // One thing after the other.
             Sent::Tapped { .. } if self.is_running() => {}
+            // The display is slow, so this tap was meant for the screen before the question.
+            Sent::Tapped { act, .. } if self.asked().is_some_and(|it| !it.is_answered_by(&act)) => {
+            }
             Sent::Tapped { act, typed } => {
                 self.notice = None;
                 if !matches!(act, Act::Answer { .. }) {
-                    self.asking = None;
                     self.answers.clear();
                 }
                 let done = self.tapped(act, &typed);
@@ -240,6 +242,12 @@ impl App {
         errand.is_some_and(|errand| errand.question.is_none())
     }
 
+    /// The question that is open.
+    fn asked(&self) -> Option<&Question> {
+        let errand = self.errand.as_ref().and_then(|it| it.question.as_ref());
+        errand.or(self.asking.as_ref().map(|(question, _)| question))
+    }
+
     /// Send what is new here before the app ends.
     pub fn leave(&self) {
         if let Some(engine) = &self.engine {
@@ -271,7 +279,7 @@ impl App {
             None => Default::default(),
         };
         match (act, &self.engine, &mut self.place) {
-            (Act::Answer { choice }, ..) => {
+            (Act::Answer { choice, .. }, ..) => {
                 if let Some(errand) = self.errand.take() {
                     self.go_on(errand.answered(choice));
                 } else if let Some((question, act)) = self.asking.take() {
@@ -608,8 +616,6 @@ impl App {
 
     /// What is to be seen now.
     pub fn screen(&self) -> Screen {
-        let question = self.errand.as_ref().and_then(|it| it.question.as_ref());
-        let question = question.or(self.asking.as_ref().map(|(question, _)| question));
         let or_why = |screen: Answer<Screen>| {
             screen.unwrap_or_else(|failure| self.failed(&self.words.say(&read_failed(&failure))))
         };
@@ -642,7 +648,7 @@ impl App {
             },
             Place::Failed(reason) => self.failed(reason),
         };
-        if let Some(question) = question {
+        if let Some(question) = self.asked() {
             screen = question.screen(&screen.name, &self.words);
         }
         for block in &mut screen.body {
@@ -965,13 +971,19 @@ mod tests {
         let screen = second.type_and_tap(&[("passphrase", "sesame")], Act::Join);
         assert_eq!(screen.name, "join/question");
         assert_eq!(screen.title, "Diesem Datensatz beitreten?");
-        assert_eq!(second.tap(Act::Answer { choice: None }).name, "join");
+        let answer = |screen: &Screen, answer: &str| {
+            let act = screen.body.iter().find_map(|block| match block {
+                Block::Button { text, act } if text == answer => Some(act.clone()),
+                _ => None,
+            });
+            act.unwrap_or_else(|| panic!("{answer}: {screen:?}"))
+        };
+        // What was tapped before the question was to be seen does nothing.
+        let screen = second.tap(Act::Back);
+        assert_eq!(screen.name, "join/question");
+        assert_eq!(second.tap(answer(&screen, "Abbrechen")).name, "join");
         let screen = second.tap(Act::Join);
-        let yes = screen.body.iter().find_map(|block| match block {
-            Block::Button { text, act } if text == "Beitreten" => Some(act.clone()),
-            _ => None,
-        });
-        let screen = second.tap(yes.expect("one can agree"));
+        let screen = second.tap(answer(&screen, "Beitreten"));
         assert!(screen.name.starts_with("day-"), "{screen:?}");
         let joined = "Dem Datensatz auf diesem Ziel beigetreten.";
         assert_eq!(screen.notice.as_deref(), Some(joined));

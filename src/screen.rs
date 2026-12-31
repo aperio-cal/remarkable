@@ -264,8 +264,11 @@ pub enum Act {
     Join,
     /// Get and send what is new now.
     SyncNow,
-    /// Answer the open question so; `None` leaves everything as it is.
-    Answer { choice: Option<String> },
+    /// Answer the question of this id so; `None` leaves everything as it is.
+    Answer {
+        question: String,
+        choice: Option<String>,
+    },
     /// To where one came from.
     Back,
 }

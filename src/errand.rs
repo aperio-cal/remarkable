@@ -176,6 +176,11 @@ impl Question {
         Self::of(&cal_core::question::Sure::to_discard())
     }
 
+    /// Whether `act` answers this one, and not another that was open before it.
+    pub fn is_answered_by(&self, act: &Act) -> bool {
+        matches!(act, Act::Answer { question, .. } if *question == self.id)
+    }
+
     /// Asked on the screen `from`.
     pub fn screen(&self, from: &str, words: &Words) -> Screen {
         let mut screen = Screen {
@@ -184,17 +189,19 @@ impl Question {
             ..Screen::default()
         };
         screen.text(words.say(&self.text));
+        let answer = |choice| Act::Answer {
+            question: self.id.clone(),
+            choice,
+        };
         for choice in &self.choices {
-            let act = Act::Answer {
-                choice: Some(choice.id.clone()),
-            };
+            let act = answer(Some(choice.id.clone()));
             screen.button(words.say(&choice.label), act);
         }
         let leave = match &self.leave {
             Some(leave) => words.say(leave),
             None => words.text("dialogs.cancel"),
         };
-        screen.button(leave, Act::Answer { choice: None });
+        screen.button(leave, answer(None));
         screen
     }
 }

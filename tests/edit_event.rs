@@ -71,7 +71,10 @@ fn a_new_appointment_has_everything_that_was_chosen() {
 
     device.press("Wiederholung");
     device.press("Täglich");
-    device.press("Nach Anzahl");
+    let far = [("repeat.interval", "99999999999")];
+    let screen = device.type_and_press(&far, "Nach Anzahl");
+    assert_eq!(value(&screen, "Alle wie viele Tage"), "365");
+    device.type_and_press(&[("repeat.interval", "1")], "Nach Anzahl");
     let screen = device.type_and_tap(&[("repeat.count", "3")], Act::Back);
     assert_eq!(value(&screen, "Wiederholung"), "jeden Tag, 3 Mal");
 
@@ -129,6 +132,8 @@ fn a_change_goes_to_the_other_calendar() {
     device.press("Zahnarzt");
     let screen = save(&mut device, &[("location", "Hauptstraße 3")]);
     assert_eq!(screen.title, "Die anderen Kopien");
+    // The save itself is through, and says so.
+    assert!(screen.notice.unwrap().contains("Zahnarzt"));
     let screen = device.press("Mitziehen");
     assert_eq!(screen.name, day.name);
     assert_eq!(screen.notice.as_deref(), Some("Eine Kopie aktualisiert."));
@@ -141,6 +146,19 @@ fn a_change_goes_to_the_other_calendar() {
     let screen = device.press("Andere unverändert lassen");
     assert_eq!(screen.name, day.name);
     assert!(line(&screen, "Zahnarzt").contains("Hauptstraße 4"));
+
+    // Its guests are not theirs, so nothing is asked, and what was said stays.
+    device.press("Zahnarzt");
+    device.press("Teilnehmer");
+    let guest = [("guest.0", "bob@example.com")];
+    device.type_and_press(&guest, "Teilnehmer hinzufügen");
+    let screen = save(&mut device, &[]);
+    assert_eq!(screen.name, day.name);
+    let said = screen.notice.unwrap();
+    assert!(
+        said.contains("Zahnarzt") && said.contains("Mailprogramm"),
+        "{said}"
+    );
 }
 
 #[test]
