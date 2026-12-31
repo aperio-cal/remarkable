@@ -1,5 +1,7 @@
 //! The calendars and the task lists there are, and which of them this device shows.
 
+use std::collections::HashMap;
+
 use cal_core::color::ContainerColor;
 use cal_core::message::key;
 use cal_core::sources::{source_tree, AccountOfSources, Source, SourceRow, SourceRows};
@@ -30,7 +32,7 @@ pub(crate) struct Listed {
     #[serde(default)]
     parent_id: Option<String>,
     #[serde(default)]
-    read_only: bool,
+    pub read_only: bool,
     #[serde(default)]
     birthdays: Option<Birthdays>,
 }
@@ -64,6 +66,14 @@ impl Sources {
 
     pub fn list(&self, id: &str) -> Option<&Listed> {
         self.lists.iter().find(|one| one.id == id)
+    }
+
+    /// What each task list is called, by its id.
+    pub fn list_names(&self) -> HashMap<String, String> {
+        let names = self.lists.iter();
+        names
+            .map(|one| (one.id.clone(), one.name.clone()))
+            .collect()
     }
 
     /// The ids of those that are shown.
@@ -120,10 +130,7 @@ impl Sources {
                     _ => words.text("dialogs.search.listsLabel"),
                 };
                 let heading = own("sources.of").with("account", named).with("kind", kind);
-                screen.body.push(Block::Heading {
-                    text: words.say(&heading.into()),
-                    act: None,
-                });
+                screen.heading(words.say(&heading.into()), None);
                 self.switches(section.kind, &section.sources, "", &mut screen);
             }
         }

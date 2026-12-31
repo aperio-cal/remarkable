@@ -34,5 +34,8 @@
     "why": "Was du hier ausschaltest, zeigt nur dieses Tablet nicht mehr.",
     "of": "{{account}}: {{kind}}"
   },
+  "tasks": {
+    "for": "für {{names}}"
+  },
   "alone": "{{it}}"
 }

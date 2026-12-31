@@ -22,6 +22,11 @@ Item {
         page = Math.max(0, Math.min(pageCount - 1, page + by));
     }
 
+    // Whether `above` is the heading of `below`, or of what that one names.
+    function names(above, below) {
+        return above.kind === "heading" && (below.kind !== "heading" || above.depth < below.depth);
+    }
+
     function part() {
         if (!isLaidOut)
             return;
@@ -33,7 +38,10 @@ Item {
             const begin = all[all.length - 1];
             if (row.y > begin && row.y + row.height > begin + height) {
                 // What names it goes along to the next page.
-                const above = n > 0 && blocks[n - 1].kind === "heading" ? rows.itemAt(n - 1) : row;
+                let first = n;
+                while (first > 0 && names(blocks[first - 1], blocks[first]))
+                    first--;
+                const above = rows.itemAt(first);
                 all.push(above.y > begin ? above.y : row.y);
             }
             while (row.y + row.height > all[all.length - 1] + height && height > 0)
@@ -112,20 +120,9 @@ Item {
 
     Component {
         id: heading
-        Item {
-            implicitHeight: named.height + 52
-
-            Text {
-                id: named
-                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: 12 }
-                text: parent.parent.block.text
-                font { pixelSize: 36; bold: true }
-                wrapMode: Text.Wrap
-            }
-            TapHandler {
-                enabled: !!parent.parent.block.act
-                onTapped: root.tapped(parent.parent.block.act)
-            }
+        Heading {
+            block: parent.block
+            onTapped: act => root.tapped(act)
         }
     }
 
@@ -133,6 +130,7 @@ Item {
         id: entry
         Entry {
             entry: parent.block
+            onTapped: act => root.tapped(act)
         }
     }
 

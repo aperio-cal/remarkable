@@ -109,6 +109,9 @@ pub fn fill(dir: &Path, today: NaiveDate) -> anyhow::Result<()> {
     let until = json!({
         "scheduled_date": today, "deadline_date": today + Days::new(3), "status": "in_progress",
     });
-    task("Geschenk besorgen", until)?;
+    let gift = task("Geschenk besorgen", until)?;
+    task("Karte schreiben", json!({ "parent_id": gift["id"] }))?;
+    task("Fenster putzen", json!({ "priority": "high" }))?;
+    task("Altglas wegbringen", json!({ "status": "completed" }))?;
     Ok(())
 }

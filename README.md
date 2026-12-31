@@ -5,8 +5,8 @@ reMarkable Paper Pro Move. What Aperio does is decided in its core, which its ap
 desktop and the phone are built on as well; it is here as the submodule `core/`.
 
 **This is a beginning.** The app asks for your time zone, joins the sync of your other devices,
-which brings your accounts, and shows a day or a week with your appointments and tasks. Nothing
-can be changed yet.
+which brings your accounts, and shows a day or a week with your appointments and tasks, and the
+task list. Tasks can be ticked off; nothing else can be changed yet.
 
 - Website and guides: <https://aperiocal.app>
 - The core, its documentation and the issues of all of Aperio:
@@ -37,7 +37,8 @@ Then open AppLoad on the tablet, tap on "Reload" there, and on Aperio. What it k
 ## How it is made
 
 - `src/app.rs` decides what is on the screen, and `src/screen.rs` says what a screen is made of.
-- `src/calendar.rs` puts the days the core lays out into words; `src/sources.rs` lists the
+- `src/calendar.rs` puts the days the core lays out into words, `src/tasks.rs` the task list as
+  the core groups it. `src/shelf.rs` is what both read a row with, and `src/sources.rs` lists the
   calendars and task lists.
 - `src/errand.rs` goes over the network: it takes a while, and asks where the core has a question.
 - `ui/` draws that in QML, inside the tablet's own software. `src/loader.rs` is the way there.

@@ -54,6 +54,13 @@ Item {
             return request.responseText;
         }
 
+        function entry(title) {
+            return {
+                kind: "entry", from: "09:00", title: title, detail: ["Work", "Room 1"],
+                is_pressed: false, is_off: false, depth: 0
+            };
+        }
+
         function lastSent() {
             const sent = loader().sent;
             return sent[sent.length - 1].contents;
@@ -221,8 +228,9 @@ Item {
             const show = view => ({ do: "show", view: view, day: null });
             const tab = (text, act, icon) => ({ text: text, act: act, taken: text === "Day", icon: icon });
             const bar = [tab("Previous", show("day"), "back"), tab("Day", show("day")), tab("Week", show("week"))];
-            const heading = { kind: "heading", text: "Monday", act: show("day") };
-            say({ name: "l", title: "L", bar: bar, body: [heading, { kind: "heading", text: "Tasks" }] });
+            const heading = { kind: "heading", text: "Monday", act: show("day"), depth: 0 };
+            const plain = { kind: "heading", text: "Tasks", depth: 0 };
+            say({ name: "l", title: "L", bar: [bar.slice(0, 1), bar.slice(1)], body: [heading, plain] });
             const count = loader().sent.length;
             mouseClick(textItem("Tasks"));
             compare(loader().sent.length, count);
@@ -237,21 +245,45 @@ Item {
         }
 
         function test_a_heading_goes_with_what_it_names() {
-            const entry = n => ({ kind: "entry", from: "09:00", title: "Entry " + n, detail: "Work", is_off: false });
-            const heading = n => ({ kind: "heading", text: "Heading " + n });
+            const heading = (text, depth) => ({ kind: "heading", text: text, depth: depth });
             const body = [];
             for (let n = 0; n < 20; n++)
-                body.push(heading(n), entry(n));
+                body.push(heading("Group " + n, 0), heading("Heading " + n, 1), entry("Entry " + n));
             say({ name: "m", title: "M", body: body });
             const pages = find(main, item => item.pageCount !== undefined);
             verify(pages.pageCount > 1);
             const top = text => textItem(text).mapToItem(pages, 0, 0).y;
             const isSeen = text => top(text) >= 0 && top(text) < find(pages, item => item.clip).height;
             for (let page = 0; page < pages.pageCount; page++) {
-                for (let n = 0; n < 20; n++)
+                for (let n = 0; n < 20; n++) {
+                    compare(isSeen("Group " + n), isSeen("Entry " + n));
                     compare(isSeen("Heading " + n), isSeen("Entry " + n));
+                }
                 pages.turn(1);
             }
+        }
+
+        function test_the_box_of_a_task_is_tapped_and_nothing_else_of_it() {
+            const task = (title, more) => Object.assign(entry(title), { state: "open" }, more);
+            const press = { do: "press", task: "t" };
+            const fold = { do: "fold", group: "done" };
+            const done = { kind: "heading", text: "Done", depth: 0, folded: true, act: fold };
+            say({ name: "n", title: "N", body: [
+                task("Mine", { press: press }), task("Another's", {}),
+                task("Under way", { press: press, is_pressed: true, depth: 1, from: undefined }), done
+            ] });
+            const box = title => find(textItem(title).parent.parent, item => item.progress !== undefined);
+            const count = loader().sent.length;
+            mouseClick(textItem("Mine"));
+            mouseClick(box("Another's"));
+            compare(loader().sent.length, count);
+            mouseClick(box("Mine"));
+            compare(lastSent().tapped.act, press);
+            mouseClick(textItem("Done"));
+            compare(lastSent().tapped.act, fold);
+            compare(box("Under way").progress, "pressed");
+            const left = title => textItem(title).mapToItem(main, 0, 0).x;
+            compare(left("Under way"), left("Mine") - 148 + 36);
         }
 
         function test_every_screen_of_the_app_is_drawn() {

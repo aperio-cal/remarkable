@@ -2,7 +2,9 @@
 //! (`locales/`).
 
 use cal_core::message::{key, Message, Sentence, Slot, Texts};
+use cal_core::operation::PendingMark;
 use cal_core::Zone;
+use chrono::{NaiveDate, Utc};
 use serde_json::Value;
 
 pub struct Words {
@@ -38,6 +40,11 @@ impl Words {
         }
     }
 
+    /// The day it is here.
+    pub fn today(&self) -> NaiveDate {
+        self.clock.wall(Utc::now()).date()
+    }
+
     /// The text of the core's by this key.
     pub fn text(&self, name: &str) -> String {
         self.texts.text(name).to_owned()
@@ -51,6 +58,12 @@ impl Words {
     /// What the core says, or this app with [`own`].
     pub fn say(&self, message: &Message) -> String {
         self.texts.say(message, &self.clock)
+    }
+
+    /// That a change of something has not arrived yet, on whatever has one.
+    pub fn waits(&self, mark: Option<PendingMark>) -> Option<String> {
+        let mark = serde_json::to_value(mark?).ok()?;
+        Some(self.text(&format!("pendingChanges.mark.{}", mark.as_str()?)))
     }
 
     /// What fills a slot, by itself: a day, for one.
