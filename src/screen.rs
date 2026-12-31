@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use cal_core::task_grouping::TaskGroupBy;
 use cal_core::visibility::SourceKind;
 use cal_core::TaskStatus;
 use chrono::NaiveDate;
@@ -18,9 +19,9 @@ pub struct Screen {
     /// The way back, on a screen that has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub back: Option<Back>,
-    /// What is always in sight, beside each other.
+    /// What is always in sight, beside each other, with a line between one group and the next.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub bar: Vec<Tab>,
+    pub bar: Vec<Vec<Tab>>,
     pub body: Vec<Block>,
     /// What is going on or went wrong, in sight on every page.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -66,6 +67,11 @@ pub enum Block {
         text: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         act: Option<Act>,
+        /// Whether what is below it is hidden, for one that can hide it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        folded: Option<bool>,
+        /// How many it is below.
+        depth: usize,
     },
     /// An appointment or a task.
     Entry(Entry),
@@ -113,21 +119,30 @@ pub struct Choice {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Entry {
-    /// When it begins, or that it takes the whole day; empty for a task without a time.
-    pub from: String,
+    /// When it begins, or that it takes the whole day; empty for one without a time. `None`
+    /// where no times are shown at all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
     pub title: String,
-    /// Where it is kept, and what else there is to say.
-    pub detail: String,
+    /// Where it is kept, and what else there is to say, one after the other.
+    pub detail: Vec<String>,
     /// `#rrggbb`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     /// How far a task is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub state: Option<TaskStatus>,
+    /// What a tap on the box of a task does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub press: Option<Act>,
+    /// Its box was tapped, and what comes of it is not known yet.
+    pub is_pressed: bool,
     /// It does not take place, or is done: struck through.
     pub is_off: bool,
+    /// How many it is below.
+    pub depth: usize,
 }
 
 /// What is typed into a field.
@@ -149,6 +164,14 @@ pub enum Input {
 pub enum Act {
     /// The calendar: this view of this day, or of today.
     Show { view: View, day: Option<NaiveDate> },
+    /// The task list.
+    OpenTasks,
+    /// Group it so from now on.
+    GroupTasks { by: TaskGroupBy },
+    /// Hide what is below this heading of it, or show it again.
+    Fold { group: String },
+    /// Tick this task off, or whatever else its box does (Settings → Tasks).
+    Press { task: String },
     /// What is not looked at every day.
     OpenMenu,
     /// What of the calendars and lists is shown.
@@ -207,7 +230,37 @@ pub enum Sent {
 /// What is in the fields, by their ids.
 pub type Typed = BTreeMap<String, String>;
 
+impl Tab {
+    pub fn new(text: String, act: Act) -> Self {
+        Self {
+            text,
+            act,
+            taken: false,
+            icon: None,
+        }
+    }
+
+    pub fn taken(self, taken: bool) -> Self {
+        Self { taken, ..self }
+    }
+
+    pub fn icon(self, icon: Icon) -> Self {
+        let icon = Some(icon);
+        Self { icon, ..self }
+    }
+}
+
 impl Screen {
+    /// Names what comes next.
+    pub fn heading(&mut self, text: String, act: Option<Act>) {
+        self.body.push(Block::Heading {
+            text,
+            act,
+            folded: None,
+            depth: 0,
+        });
+    }
+
     pub fn button(&mut self, text: String, act: Act) {
         self.body.push(Block::Button { text, act });
     }

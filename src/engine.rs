@@ -59,6 +59,32 @@ impl Engine {
         read(&self.runtime.block_on(self.host.call(name, &arguments)))
     }
 
+    /// The same once for each of `asked`, all at once and for what may go over the network.
+    /// Whatever takes longer than `within` is `None`, as is what failed; it still goes on.
+    pub fn ask_each<T: DeserializeOwned>(
+        &self,
+        name: &'static str,
+        asked: impl Iterator<Item = Value>,
+        within: Duration,
+    ) -> Vec<Option<T>> {
+        let calls = asked.map(|arguments| {
+            let host = self.host.clone();
+            let call = async move { host.call(name, &arguments.to_string()).await };
+            self.runtime.spawn(call)
+        });
+        let calls: Vec<_> = calls.collect();
+        self.runtime.block_on(async {
+            let until = tokio::time::Instant::now() + within;
+            let mut answers = Vec::new();
+            for call in calls {
+                let answer = tokio::time::timeout_at(until, call).await;
+                let answer = answer.ok().and_then(Result::ok);
+                answers.push(answer.and_then(|answer| read(&answer).ok()));
+            }
+            answers
+        })
+    }
+
     /// Do what the call `name` asks while the app goes on, and hand its answer to `then`: for
     /// what goes over the network.
     pub fn send(

@@ -82,15 +82,31 @@ pub fn drawn(screen: &Screen) -> String {
     if let Some(back) = &screen.back {
         to_tap(&mut lines, &back.text);
     }
-    for tab in &screen.bar {
+    for tab in screen.bar.iter().flatten() {
         let taken = if tab.taken { " [x]" } else { "" };
         to_tap(&mut lines, &format!("{}{taken}", tab.text));
     }
     for block in &screen.body {
         match block {
             Block::Text { text } => lines.push(text.clone()),
-            Block::Heading { text, act: None } => lines.push(format!("# {text}")),
-            Block::Heading { text, .. } => to_tap(&mut lines, &format!("# {text}")),
+            Block::Heading {
+                text,
+                act,
+                folded,
+                depth,
+            } => {
+                let folded = match folded {
+                    Some(true) => " [+]",
+                    Some(false) => " [-]",
+                    None => "",
+                };
+                let line = format!("{} {text}{folded}", "#".repeat(depth + 1));
+                match act {
+                    Some(_) => to_tap(&mut lines, &line),
+                    None => lines.push(line),
+                }
+            }
+            Block::Entry(entry) if entry.press.is_some() => to_tap(&mut lines, &in_a_line(entry)),
             Block::Entry(entry) => lines.push(in_a_line(entry)),
             Block::Row { text, .. } | Block::Button { text, .. } => to_tap(&mut lines, text),
             Block::Switch { text, on, .. } => {
@@ -125,21 +141,22 @@ pub fn drawn(screen: &Screen) -> String {
 
 /// "09:00–10:00 Standup (Work · Room 1)".
 fn in_a_line(entry: &Entry) -> String {
-    let mut line = entry.from.clone();
-    line.extend(entry.to.iter().flat_map(|to| ["–", to]));
-    if let Some(state) = entry.state {
-        line += match state {
-            TaskStatus::Open => " [ ]",
-            TaskStatus::InProgress => " [/]",
-            TaskStatus::Completed => " [x]",
-            TaskStatus::Cancelled => " [-]",
-        };
-    }
-    line += &format!(" {}", entry.title);
+    let mut when = entry.from.clone().unwrap_or_default();
+    when.extend(entry.to.iter().flat_map(|to| ["–", to]));
+    let state = entry.state.map(|state| match state {
+        _ if entry.is_pressed => "[...]",
+        TaskStatus::Open => "[ ]",
+        TaskStatus::InProgress => "[/]",
+        TaskStatus::Completed => "[x]",
+        TaskStatus::Cancelled => "[-]",
+    });
+    let parts = [when.as_str(), state.unwrap_or_default(), &entry.title];
+    let parts = parts.into_iter().filter(|part| !part.is_empty());
+    let mut line = "- ".repeat(entry.depth) + &parts.collect::<Vec<_>>().join(" ");
     if !entry.detail.is_empty() {
-        line += &format!(" ({})", entry.detail);
+        line += &format!(" ({})", entry.detail.join(" · "));
     }
-    line.trim_start().to_owned()
+    line
 }
 
 fn mark(on: bool) -> &'static str {
@@ -171,11 +188,13 @@ fn said(screen: &Screen, line: &str) -> Said {
     let (number, text) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
     let mut all: Vec<(Option<&String>, Option<&Act>)> = Vec::new();
     all.extend(screen.back.iter().map(|back| (None, Some(&back.act))));
-    all.extend(screen.bar.iter().map(|tab| (None, Some(&tab.act))));
+    let bar = screen.bar.iter().flatten();
+    all.extend(bar.map(|tab| (None, Some(&tab.act))));
     for block in &screen.body {
         match block {
-            Block::Text { .. } | Block::Heading { act: None, .. } | Block::Entry(_) => {}
-            Block::Heading { act: Some(act), .. } => all.push((None, Some(act))),
+            Block::Text { .. } => {}
+            Block::Heading { act, .. } => all.extend(act.iter().map(|act| (None, Some(act)))),
+            Block::Entry(entry) => all.extend(entry.press.iter().map(|act| (None, Some(act)))),
             Block::Field { id, act, .. } => all.push((Some(id), act.as_ref())),
             Block::Row { act, .. } | Block::Button { act, .. } | Block::Switch { act, .. } => {
                 all.push((None, Some(act)));

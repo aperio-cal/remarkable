@@ -34,5 +34,8 @@
     "why": "What you switch off here is hidden on this tablet only.",
     "of": "{{account}}: {{kind}}"
   },
+  "tasks": {
+    "for": "for {{names}}"
+  },
   "alone": "{{it}}"
 }

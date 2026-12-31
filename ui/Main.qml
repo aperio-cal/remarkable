@@ -97,7 +97,7 @@ Rectangle {
     Bar {
         id: bar
         anchors { left: parent.left; right: parent.right; top: title.bottom; topMargin: 16 }
-        tabs: root.screen ? (root.screen.bar ?? []) : []
+        groups: root.screen ? (root.screen.bar ?? []) : []
         onTapped: act => root.tap(act)
     }
 

@@ -3,16 +3,16 @@
 use cal_core::calendar_week::calendar_week;
 use cal_core::calendar_window::{CalendarWindow, DayRow, InOrder, TaskRow, WindowDay};
 use cal_core::message::{key, Slot};
-use cal_core::settings::Settings;
+use cal_core::row_offers::TaskRowFacts;
 use cal_core::view_days::{other_period, view_days, DatedView};
 use cal_core::visibility::SourceKind;
-use cal_core::{shown_color, ColorLabel, ColorSources, Event, TaskStatus, WallPolicy, Zone};
+use cal_core::{ColorSources, Event, Task, WallPolicy, Zone};
 use chrono::{DateTime, NaiveDate, NaiveTime, Timelike, Utc};
 use serde_json::json;
 
 use crate::engine::{Answer, Engine};
 use crate::screen::{Act, Block, Entry, Icon, Screen, Tab, View};
-use crate::sources::{Listed, Sources};
+use crate::shelf::{inside, Shelf};
 use crate::words::Words;
 
 const MINUTES_PER_DAY: u16 = 24 * 60;
@@ -24,9 +24,7 @@ pub(crate) struct Calendar {
     pub day: NaiveDate,
     days: Vec<NaiveDate>,
     window: CalendarWindow,
-    sources: Sources,
-    labels: Vec<ColorLabel>,
-    settings: Settings,
+    shelf: Shelf,
 }
 
 impl View {
@@ -41,36 +39,38 @@ impl View {
 impl Calendar {
     /// Read the days `view` shows around `day`.
     pub fn read(view: View, day: NaiveDate, engine: &Engine, words: &Words) -> Answer<Self> {
-        let settings: Settings = engine.ask("settings", &json!({}))?;
-        let shown = view_days(view.dated(), day, settings.week_starts_on);
+        let mut shelf = Shelf::read(engine, words)?;
+        let shown = view_days(view.dated(), day, shelf.settings.week_starts_on);
         let days: Vec<_> = shown
             .first
             .iter_days()
             .take_while(|day| *day <= shown.last)
             .collect();
-        let sources = Sources::read(engine, words)?;
         let next = shown.last.succ_opt().unwrap_or(shown.last);
-        let window = engine.ask(
+        let window: CalendarWindow = engine.ask(
             "calendar_window",
             &json!({
-                "calendar_ids": sources.shown(SourceKind::Calendars),
-                "list_ids": sources.shown(SourceKind::Tasks),
+                "calendar_ids": shelf.sources.shown(SourceKind::Calendars),
+                "list_ids": shelf.sources.shown(SourceKind::Tasks),
                 "start": begins(shown.first, words.clock),
                 "end": begins(next, words.clock) - chrono::Duration::milliseconds(1),
                 "device": words.clock.name(),
                 "language": words.language,
             }),
         )?;
-        let labels = engine.ask("list_color_labels", &json!({}))?;
+        shelf.read_sections(window.tasks.iter().map(|shown| &shown.task), engine, words);
         Ok(Self {
             view,
             day,
             days,
             window,
-            sources,
-            labels,
-            settings,
+            shelf,
         })
+    }
+
+    pub fn task(&self, id: &str) -> Option<&Task> {
+        let shown = self.window.tasks.iter().find(|shown| shown.task.id == id);
+        shown.map(|shown| &shown.task)
     }
 
     /// `is_fetching`: more may come any moment.
@@ -80,8 +80,9 @@ impl Calendar {
         let (name, title) = match self.view {
             View::Day => ("day", words.slot(named_date(first))),
             View::Week => {
-                let week = calendar_week(first, self.settings.week_starts_on);
-                let words_of_it = match self.settings.week_numbers {
+                let settings = &self.shelf.settings;
+                let week = calendar_week(first, settings.week_starts_on);
+                let words_of_it = match settings.week_numbers {
                     true => &week.sentence,
                     false => &week.range,
                 };
@@ -91,19 +92,16 @@ impl Calendar {
         let mut screen = Screen {
             name: format!("{name}-{first}"),
             title,
-            bar: self.bar(words),
             ..Screen::default()
         };
         for day in &self.days {
             let held = self.window.days.iter().find(|held| held.day == *day);
             if self.view == View::Week {
-                screen.body.push(Block::Heading {
-                    text: words.slot(Slot::Named { named: *day }),
-                    act: Some(Act::Show {
-                        view: View::Day,
-                        day: Some(*day),
-                    }),
-                });
+                let open = Act::Show {
+                    view: View::Day,
+                    day: Some(*day),
+                };
+                screen.heading(words.slot(Slot::Named { named: *day }), Some(open));
             }
             if let Some(held) = held {
                 self.show_day(held, words, &mut screen);
@@ -124,45 +122,17 @@ impl Calendar {
         screen
     }
 
-    fn bar(&self, words: &Words) -> Vec<Tab> {
-        let to = |back| Act::Show {
+    /// The way to the days before and after.
+    pub fn tabs(&self, words: &Words) -> Vec<Tab> {
+        let to = |day| Act::Show {
             view: self.view,
-            day: Some(other_period(self.view.dated(), self.day, back)),
+            day,
         };
-        let view = |view, name: &str| Tab {
-            text: words.text(&format!("toolbar.views.{name}")),
-            act: Act::Show {
-                view,
-                day: Some(self.day),
-            },
-            taken: self.view == view,
-            icon: None,
-        };
-        let plain = |text, act| Tab {
-            text,
-            act,
-            taken: false,
-            icon: None,
-        };
+        let away = |back| Some(other_period(self.view.dated(), self.day, back));
         vec![
-            Tab {
-                icon: Some(Icon::Back),
-                ..plain(words.text("toolbar.prev"), to(true))
-            },
-            plain(
-                words.own("calendar.today"),
-                Act::Show {
-                    view: self.view,
-                    day: None,
-                },
-            ),
-            Tab {
-                icon: Some(Icon::Next),
-                ..plain(words.text("toolbar.next"), to(false))
-            },
-            view(View::Day, "day"),
-            view(View::Week, "week"),
-            plain(words.own("home.open"), Act::OpenMenu),
+            Tab::new(words.text("toolbar.prev"), to(away(true))).icon(Icon::Back),
+            Tab::new(words.own("calendar.today"), to(None)),
+            Tab::new(words.text("toolbar.next"), to(away(false))).icon(Icon::Next),
         ]
     }
 
@@ -171,17 +141,14 @@ impl Calendar {
         for one in &day.in_order {
             let entry = match one {
                 InOrder::Row(at) => self.event(&day.rows[*at], words),
-                InOrder::Task(at) => self.task(&day.tasks[*at], words),
+                InOrder::Task(at) => self.entry(&day.tasks[*at], words),
             };
             screen.body.push(Block::Entry(entry));
         }
         let untimed = day.tasks.iter().filter(|task| task.time.is_none());
-        let untimed: Vec<_> = untimed.map(|task| self.task(task, words)).collect();
+        let untimed: Vec<_> = untimed.map(|task| self.entry(task, words)).collect();
         if self.view == View::Day && !untimed.is_empty() {
-            screen.body.push(Block::Heading {
-                text: words.text("views.day.tasksHeading"),
-                act: None,
-            });
+            screen.heading(words.text("views.day.tasksHeading"), None);
         }
         screen.body.extend(untimed.into_iter().map(Block::Entry));
     }
@@ -203,37 +170,38 @@ impl Calendar {
                 .with("total", day.of.to_string());
             title = format!("{title} {}", words.say(&of.into()));
         }
-        let calendar = self.sources.calendar(&event.calendar_id);
+        let sources = &self.shelf.sources;
+        let calendar = sources.calendar(&event.calendar_id);
         // An appointment in several calendars names all of them.
         let mut detail: Vec<String> = match row.calendar_ids.as_slice() {
             [] => calendar.map(|it| it.name.clone()).into_iter().collect(),
             ids => {
-                let named = ids.iter().filter_map(|id| self.sources.calendar(id));
+                let named = ids.iter().filter_map(|id| sources.calendar(id));
                 named.map(|it| it.name.clone()).collect()
             }
         };
-        detail.extend(
-            event
-                .location
-                .clone()
-                .filter(|place| !place.trim().is_empty()),
-        );
+        let place = event.location.as_deref().unwrap_or_default();
+        let place: Vec<_> = place.split_whitespace().collect();
+        if !place.is_empty() {
+            detail.push(place.join(" "));
+        }
         if event.cancelled {
             detail.push(words.own("calendar.cancelled"));
         }
+        detail.extend(words.waits(event.pending));
         let own = ColorSources {
             label: event.color_label.clone(),
             native: event.color_hex.clone(),
             ..inside(calendar)
         };
         Entry {
-            from,
+            from: Some(from),
             to,
             title,
-            detail: one_line(&detail),
-            color: shown_color(&own, &self.labels).hex,
-            state: None,
+            detail,
+            color: self.shelf.color(&own),
             is_off: event.cancelled,
+            ..Entry::default()
         }
     }
 
@@ -252,10 +220,16 @@ impl Calendar {
         (at(start), at(end))
     }
 
-    fn task(&self, row: &TaskRow, words: &Words) -> Entry {
+    fn entry(&self, row: &TaskRow, words: &Words) -> Entry {
         let shown = &self.window.tasks[row.task];
         let task = &shown.task;
-        let list = self.sources.list(&task.list_id);
+        let facts = TaskRowFacts {
+            is_subtask: task.parent_id.is_some(),
+            is_to_come: row.to_come,
+            ..TaskRowFacts::default()
+        };
+        let entry = self.shelf.task(task, facts, words);
+        let list = self.shelf.sources.list(&task.list_id);
         let mut detail: Vec<String> = list.map(|it| it.name.clone()).into_iter().collect();
         detail.extend(shown.above.clone());
         if row.is_due {
@@ -264,40 +238,14 @@ impl Calendar {
             let by = key("views.week.taskChipDeadlineBadge").with("deadline", Slot::Day { day });
             detail.push(words.say(&by.into()));
         }
-        let own = ColorSources {
-            label: task.color_label.clone(),
-            ..inside(list)
-        };
-        // A turn to come is not done yet, whatever the one is that stands there now.
-        let state = match row.to_come {
-            true => TaskStatus::Open,
-            false => task.status,
-        };
+        detail.extend(entry.detail);
         Entry {
-            from: row.time.map(time).unwrap_or_default(),
+            from: Some(row.time.map(time).unwrap_or_default()),
             to: row.end_time.map(time),
-            title: task.title.clone(),
-            detail: one_line(&detail),
-            color: shown_color(&own, &self.labels).hex,
-            state: Some(state),
-            is_off: matches!(state, TaskStatus::Completed | TaskStatus::Cancelled),
+            detail,
+            ..entry
         }
     }
-}
-
-fn inside(container: Option<&Listed>) -> ColorSources {
-    ColorSources {
-        container_label: container.and_then(|it| it.color_label.clone()),
-        container_native: container.and_then(|it| it.color.as_ref().map(|it| it.hex.clone())),
-        ..ColorSources::default()
-    }
-}
-
-fn one_line(parts: &[String]) -> String {
-    let lines = parts
-        .iter()
-        .map(|part| part.split_whitespace().collect::<Vec<_>>().join(" "));
-    lines.collect::<Vec<_>>().join(" · ")
 }
 
 /// The first moment of `day` here.

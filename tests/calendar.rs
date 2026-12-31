@@ -1,65 +1,27 @@
 //! The calendar as somebody sees it who opens the app on a day with something on it.
 
-#[path = "../examples/sample.rs"]
-#[allow(dead_code)]
-mod sample;
+mod device;
 
-use std::path::Path;
-use std::sync::mpsc::channel;
-
-use aperio_remarkable::screen::{Act, Block, Screen, Sent, View};
-use aperio_remarkable::{text, App};
+use aperio_remarkable::screen::{Act, Block, Screen, View};
 use chrono::NaiveDate;
+use device::{body, Device};
 
 /// A Thursday.
 const TODAY: NaiveDate = NaiveDate::from_ymd_opt(2026, 6, 18).unwrap();
 
-fn open(dir: &Path) -> App {
-    let (told, _) = channel();
-    let mut app = App::new(dir.to_owned(), move |news| {
-        let _ = told.send(news);
-    });
-    app.take(Sent::Hello {
-        language: "de_DE".into(),
-    });
-    tap(
-        &mut app,
-        Act::TakeZone {
-            zone: "Europe/Berlin".into(),
-        },
-    );
-    app
-}
-
-fn tap(app: &mut App, act: Act) -> Screen {
-    let typed = Default::default();
-    app.take(Sent::Tapped { act, typed });
-    app.screen()
-}
-
-/// Without the bar and what stands over it.
-fn body(screen: &Screen) -> Vec<String> {
-    let screen = Screen {
-        body: screen.body.clone(),
-        ..Screen::default()
-    };
-    let lines = text::drawn(&screen);
-    lines.lines().skip(2).map(str::to_owned).collect()
-}
-
-/// The clock is one for the whole process, so all of it is one test.
 #[test]
 fn a_day_and_its_week() {
-    let dir = tempfile::tempdir().unwrap();
-    sample::fill(dir.path(), TODAY).unwrap();
-    let mut app = open(dir.path());
     // It begins with the day it is, on which there is nothing.
-    let today = app.screen();
+    let (mut device, today) = Device::new(TODAY);
     assert!(today.name.starts_with("day-20"), "{today:?}");
-    assert!(today.bar.iter().any(|tab| tab.taken && tab.text == "Tag"));
+    assert!(today
+        .bar
+        .iter()
+        .flatten()
+        .any(|tab| tab.taken && tab.text == "Tag"));
 
     let show = |view, day| Act::Show { view, day };
-    let screen = tap(&mut app, show(View::Day, Some(TODAY)));
+    let screen = device.tap(show(View::Day, Some(TODAY)));
     assert_eq!(screen.title, "Donnerstag, 18. Juni 2026");
     assert_eq!(
         body(&screen),
@@ -69,11 +31,11 @@ fn a_day_and_its_week() {
             "10:00–11:30 Planung des nächsten Quartals mit allen Abteilungen und Gästen \
              (Arbeit · Besprechungsraum 3)",
             "14:30–15:00 Zahnarzt (Familie)",
-            "17:00–18:00 [ ] Einkaufen (Zuhause)",
+            "1. 17:00–18:00 [ ] Einkaufen (Zuhause)",
             "22:00–24:00 Konzert (1/2) (Familie)",
             "# Aufgaben",
-            "[/] Geschenk besorgen (Zuhause · bis 21. Juni)",
-            "[ ] Steuererklärung (Zuhause · fällig)",
+            "2. [/] Geschenk besorgen (Zuhause · bis 21. Juni)",
+            "3. [ ] Steuererklärung (Zuhause · fällig)",
         ]
     );
     let blue = Some("#1f5fbf");
@@ -84,19 +46,24 @@ fn a_day_and_its_week() {
     assert_eq!(colours.count(), 2);
 
     // One day on, by what the bar says; the concert ends there.
-    let next = screen.bar.iter().find(|tab| tab.text == "Vor").unwrap();
-    let screen = tap(&mut app, next.act.clone());
+    let next = screen
+        .bar
+        .iter()
+        .flatten()
+        .find(|tab| tab.text == "Vor")
+        .unwrap();
+    let screen = device.tap(next.act.clone());
     assert_eq!(screen.title, "Freitag, 19. Juni 2026");
     assert_eq!(body(&screen)[1], "00:00–01:00 Konzert (2/2) (Familie)");
 
-    let week = tap(&mut app, show(View::Week, Some(TODAY)));
+    let week = device.tap(show(View::Week, Some(TODAY)));
     assert!(
         week.title.contains("15. bis 21. Juni 2026"),
         "{}",
         week.title
     );
     let days = week.body.iter().filter_map(|block| match block {
-        Block::Heading { text, act } => Some((text.as_str(), act.clone().unwrap())),
+        Block::Heading { text, act, .. } => Some((text.as_str(), act.clone().unwrap())),
         _ => None,
     });
     let days: Vec<_> = days.collect();
@@ -115,16 +82,16 @@ fn a_day_and_its_week() {
     );
 
     // From the menu back to where one was.
-    tap(&mut app, Act::OpenMenu);
-    assert_eq!(tap(&mut app, Act::Back).name, week.name);
+    device.tap(Act::OpenMenu);
+    assert_eq!(device.tap(Act::Back).name, week.name);
 
     // What is switched off is not there any more, and says so where it is switched.
-    let sources = tap(&mut app, Act::OpenSources);
+    let sources = device.tap(Act::OpenSources);
     let family = switch(&sources, "Familie");
     assert!(family.0);
-    let sources = tap(&mut app, family.1);
+    let sources = device.tap(family.1);
     assert!(!switch(&sources, "Familie").0);
-    let screen = tap(&mut app, show(View::Day, Some(TODAY)));
+    let screen = device.tap(show(View::Day, Some(TODAY)));
     assert!(!body(&screen).iter().any(|line| line.contains("Familie")));
     assert_eq!(body(&screen).len(), 6);
 }

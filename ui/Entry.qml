@@ -7,16 +7,19 @@ Item {
 
     property var entry
 
-    implicitHeight: Math.max(when.height, what.height) + 32
+    signal tapped(var act)
+
+    implicitHeight: Math.max(when.height, what.height, mark.visible ? 64 : 0) + 32
 
     Column {
         id: when
-        anchors { left: parent.left; top: parent.top; topMargin: 16 }
-        width: 148
+        anchors { left: parent.left; leftMargin: 36 * root.entry.depth; top: parent.top; topMargin: 16 }
+        // In step with the others, though it has no time itself.
+        width: root.entry.from === undefined ? 0 : 148
 
         Text {
             width: parent.width
-            text: root.entry.from
+            text: root.entry.from ?? ""
             font { pixelSize: 32; bold: true }
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 22
@@ -38,13 +41,23 @@ Item {
     Mark {
         id: mark
         anchors { left: stripe.right; leftMargin: 20; top: parent.top; topMargin: 20 }
-        progress: root.entry.state ?? ""
+        progress: root.entry.is_pressed ? "pressed" : (root.entry.state ?? "")
+    }
+    // A finger needs more room than the box takes.
+    Item {
+        anchors { left: when.right; right: what.left; top: parent.top; bottom: parent.bottom }
+        visible: mark.visible
+
+        TapHandler {
+            enabled: !!root.entry.press
+            onTapped: root.tapped(root.entry.press)
+        }
     }
     Column {
         id: what
         anchors {
             left: mark.right; right: parent.right; top: parent.top
-            leftMargin: mark.visible ? 16 : 0
+            leftMargin: mark.visible ? 24 : 0
             topMargin: 16
         }
 
@@ -58,7 +71,7 @@ Item {
         }
         Text {
             width: parent.width
-            text: root.entry.detail
+            text: root.entry.detail.join(" · ")
             font.pixelSize: 26
             wrapMode: Text.Wrap
             maximumLineCount: 2
