@@ -4,7 +4,7 @@ mod device;
 
 use aperio_remarkable::screen::{Act, Block, Screen, View};
 use chrono::NaiveDate;
-use device::{body, taken, value, Device};
+use device::{body, does, taken, value, Device};
 
 /// A Thursday.
 const TODAY: NaiveDate = NaiveDate::from_ymd_opt(2026, 6, 18).unwrap();
@@ -43,8 +43,11 @@ fn what_is_set_is_so_at_once_and_stays() {
     let settings = device.press("Sonntag");
     assert_eq!(settings.name, "settings");
     assert_eq!(value(&settings, "Wochenanfang"), "Sonntag");
-    // The way back leaves it as it is.
-    device.press("Zeitschritte");
+    // The way back leaves it as it is, and is one step also after two taps: the second one was
+    // on the screen before.
+    let steps = does(&settings, "Zeitschritte").unwrap();
+    device.tap(steps.clone());
+    assert_eq!(device.tap(steps).name, "settings/time_step");
     assert_eq!(device.tap(Act::Back).name, "settings");
 
     let numbers = "Kalenderwochen anzeigen und ansagen";
@@ -132,6 +135,6 @@ fn a_task_list_has_something_of_its_own() {
 
     // The time zone is this tablet's own, and the way back leads here.
     let zone = device.press("Zeitzone");
-    assert_eq!(zone.name, "zone");
+    assert_eq!(zone.name, "settings/zone");
     assert_eq!(device.tap(Act::Back).name, "settings");
 }

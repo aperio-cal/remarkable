@@ -273,6 +273,11 @@ impl App {
         } else if let Some(editor) = self.place.editor() {
             editor.take(typed, &self.words);
         }
+        // The display is slow: who taps twice meant the screen before, and would open it twice.
+        let is_opening = matches!(act, Act::Choose { .. } | Act::OpenSetting { .. });
+        if is_opening && !self.screen().offers(&act) {
+            return Ok(());
+        }
         if self.is_for_the_form(&act)? {
             return Ok(());
         }
@@ -313,10 +318,16 @@ impl App {
                 let query = typed.get(CITY).cloned().unwrap_or_default();
                 self.place = Place::Zone { query };
             }
-            (Act::TakeZone { zone }, ..) => match zone::keep(&self.dir, &zone) {
-                Ok(()) => self.start(),
-                Err(err) => self.place = Place::Failed(format!("{err:#}")),
-            },
+            (Act::TakeZone { zone }, engine, _) => {
+                let is_set_anew = engine.is_some();
+                match zone::keep(&self.dir, &zone) {
+                    Ok(()) => self.start(),
+                    Err(err) => self.place = Place::Failed(format!("{err:#}")),
+                }
+                if is_set_anew && self.engine.is_some() {
+                    self.place = Place::Settings(Vec::new());
+                }
+            }
             (Act::Show { view, day }, ..) => self.show(view, day)?,
             (Act::OpenTasks, ..) => self.show_tasks()?,
             (Act::GroupTasks { by }, ..) => {
@@ -778,8 +789,13 @@ impl App {
             calendar_zones: CalendarZones::Every,
             keeps_zone: false,
         };
+        // The first question, or opened from the settings.
+        let name = match self.engine {
+            None => "zone",
+            Some(_) => "settings/zone",
+        };
         let mut screen = Screen {
-            name: "zone".into(),
+            name: name.into(),
             title: words.own("zone.title"),
             back: self.back(),
             ..Screen::default()
@@ -962,14 +978,14 @@ mod tests {
         );
 
         // Another one, while it runs. This time there is a way back.
-        assert_eq!(first.tap(Act::ChangeZone).name, "zone");
+        assert_eq!(first.tap(Act::ChangeZone).name, "settings/zone");
         assert_eq!(first.tap(Act::Back).name, "settings");
         assert_eq!(first.tap(Act::Back).name, "home");
         first.tap(Act::ChangeZone);
         let screen = first.tap(Act::TakeZone {
             zone: "Pacific/Auckland".into(),
         });
-        assert_eq!(screen.name, "home");
+        assert_eq!(screen.name, "settings");
         assert_eq!(first.app.words.clock.name(), "Pacific/Auckland");
         drop(first);
 

@@ -5,7 +5,7 @@ mod device;
 
 use aperio_remarkable::screen::{Act, Screen};
 use chrono::Days;
-use device::{body, taken, titles, today, value, Device};
+use device::{body, does, taken, titles, today, value, Device};
 
 /// The line of the calendar for `title`.
 fn line(screen: &Screen, title: &str) -> String {
@@ -94,6 +94,17 @@ fn a_new_appointment_has_everything_that_was_chosen() {
     assert_eq!(value(&screen, "Wiederholung"), "jeden Tag, 3 Mal");
     assert_eq!(value(&screen, "Beschreibung"), "Mit Pass");
     assert!(value(&screen, "Zeitzone Ende").starts_with("Tokyo"));
+}
+
+/// The display is slow, so whoever taps once more means what was there before.
+#[test]
+fn a_second_tap_opens_nothing_twice() {
+    let (mut device, day) = Device::new(today());
+    let form = device.tap(day.action.unwrap().act);
+    let line = does(&form, "Kalender").unwrap();
+    let calendars = device.tap(line.clone());
+    assert_eq!(device.tap(line).name, calendars.name);
+    assert_eq!(device.press("Familie").name, form.name);
 }
 
 #[test]

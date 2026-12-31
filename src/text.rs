@@ -237,40 +237,7 @@ enum Said {
 /// "3" taps the third, "1 Berlin" types into the first and is done there.
 fn said(screen: &Screen, line: &str) -> Said {
     let (number, text) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
-    let mut all: Vec<(Option<&String>, Option<&Act>)> = Vec::new();
-    all.extend(screen.back.iter().map(|back| (None, Some(&back.act))));
-    let bar = screen.action.iter().chain(screen.bar.iter().flatten());
-    all.extend(bar.map(|tab| (None, Some(&tab.act))));
-    for block in &screen.body {
-        match block {
-            Block::Text { .. } => {}
-            Block::Heading { act, .. } => all.extend(act.iter().map(|act| (None, Some(act)))),
-            Block::Entry(entry) => {
-                let acts = entry.press.iter().chain(&entry.act);
-                all.extend(acts.map(|act| (None, Some(act))));
-            }
-            Block::Hours { days, .. } => {
-                for day in days {
-                    let name = (days.len() > 1).then_some(&day.act);
-                    let entries = day.entries();
-                    let acts = entries.flat_map(|entry| entry.press.iter().chain(&entry.act));
-                    all.extend(name.into_iter().chain(acts).map(|act| (None, Some(act))));
-                }
-            }
-            Block::Line { act, .. } => all.extend(act.iter().map(|act| (None, Some(act)))),
-            Block::Grid { cells, .. } => {
-                let acts = cells.iter().filter_map(|cell| cell.act.as_ref());
-                all.extend(acts.map(|act| (None, Some(act))));
-            }
-            Block::Field { id, act, .. } => all.push((Some(id), act.as_ref())),
-            Block::Row { act, .. } | Block::Button { act, .. } | Block::Switch { act, .. } => {
-                all.push((None, Some(act)));
-            }
-            Block::Choice { options, .. } => {
-                all.extend(options.iter().map(|option| (None, Some(&option.act))));
-            }
-        }
-    }
+    let all = screen.to_tap();
     let number = number.parse::<usize>().ok();
     let to_tap = number.and_then(|number| all.get(number.checked_sub(1)?));
     let Some((field, act)) = to_tap else {

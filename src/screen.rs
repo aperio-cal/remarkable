@@ -389,6 +389,50 @@ impl DayOfHours {
 }
 
 impl Screen {
+    /// Everything on it that can be tapped, from the top: the field it is, and what it does.
+    pub fn to_tap(&self) -> Vec<(Option<&String>, Option<&Act>)> {
+        let mut all: Vec<(Option<&String>, Option<&Act>)> = Vec::new();
+        all.extend(self.back.iter().map(|back| (None, Some(&back.act))));
+        let bar = self.action.iter().chain(self.bar.iter().flatten());
+        all.extend(bar.map(|tab| (None, Some(&tab.act))));
+        for block in &self.body {
+            match block {
+                Block::Text { .. } => {}
+                Block::Heading { act, .. } => all.extend(act.iter().map(|act| (None, Some(act)))),
+                Block::Entry(entry) => {
+                    let acts = entry.press.iter().chain(&entry.act);
+                    all.extend(acts.map(|act| (None, Some(act))));
+                }
+                Block::Hours { days, .. } => {
+                    for day in days {
+                        let name = (days.len() > 1).then_some(&day.act);
+                        let entries = day.entries();
+                        let acts = entries.flat_map(|entry| entry.press.iter().chain(&entry.act));
+                        all.extend(name.into_iter().chain(acts).map(|act| (None, Some(act))));
+                    }
+                }
+                Block::Line { act, .. } => all.extend(act.iter().map(|act| (None, Some(act)))),
+                Block::Grid { cells, .. } => {
+                    let acts = cells.iter().filter_map(|cell| cell.act.as_ref());
+                    all.extend(acts.map(|act| (None, Some(act))));
+                }
+                Block::Field { id, act, .. } => all.push((Some(id), act.as_ref())),
+                Block::Row { act, .. } | Block::Button { act, .. } | Block::Switch { act, .. } => {
+                    all.push((None, Some(act)));
+                }
+                Block::Choice { options, .. } => {
+                    all.extend(options.iter().map(|option| (None, Some(&option.act))));
+                }
+            }
+        }
+        all
+    }
+
+    /// Whether something on it does `act`.
+    pub fn offers(&self, act: &Act) -> bool {
+        self.to_tap().iter().any(|(_, one)| *one == Some(act))
+    }
+
     /// Names what comes next.
     pub fn heading(&mut self, text: String, act: Option<Act>) {
         self.body.push(Block::Heading {

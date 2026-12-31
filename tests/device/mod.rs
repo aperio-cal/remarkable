@@ -94,7 +94,7 @@ impl Device {
 }
 
 /// What a tap on the thing that says `text` does.
-fn does(screen: &Screen, text: &str) -> Option<Act> {
+pub fn does(screen: &Screen, text: &str) -> Option<Act> {
     let tabs = screen.action.iter().chain(screen.bar.iter().flatten());
     let mut tabs = tabs.filter(|tab| tab.text == text);
     let tab = tabs.next().map(|tab| tab.act.clone());
