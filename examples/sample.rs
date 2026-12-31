@@ -8,8 +8,9 @@ use std::sync::Arc;
 use anyhow::{anyhow, Context};
 use aperio_host::{HostEvent, HostObserver};
 use aperio_remarkable::engine::Engine;
+use cal_core::contact_form::{ContactForm, TypedChannel};
 use cal_core::{WallPolicy, Zone};
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
 use serde_json::{json, Value};
 
 const ZONE: &str = "Europe/Berlin";
@@ -34,7 +35,7 @@ pub fn fill(dir: &Path, today: NaiveDate) -> anyhow::Result<()> {
     };
     let container = |kind: &str, name: &str, hex: &str| {
         let mut new = json!({ "kind": kind, "name": name });
-        if kind == "tasks" {
+        if kind != "calendars" {
             new["account_id"] = json!("local");
         }
         let made = ask("create_container", json!({ "new": new }))?;
@@ -47,6 +48,7 @@ pub fn fill(dir: &Path, today: NaiveDate) -> anyhow::Result<()> {
     let work = container("calendars", "Arbeit", "#1f5fbf")?;
     let family = container("calendars", "Familie", "#c0392b")?;
     let home = container("tasks", "Zuhause", "#2e7d32")?;
+    let friends = container("contacts", "Freunde", "#6a1b9a")?;
 
     let berlin = Zone::named(ZONE).context("Berlin")?;
     let at = |day: i32, hour: u32, minute: u32| -> anyhow::Result<DateTime<Utc>> {
@@ -60,6 +62,7 @@ pub fn fill(dir: &Path, today: NaiveDate) -> anyhow::Result<()> {
             "calendar_id": calendar, "title": title, "description": null, "location": null,
             "start": start, "end": end, "all_day": false, "recurrence": null,
             "color_label": null, "reminders": [], "sound": null, "attendees": [], "tzid": ZONE,
+            "end_tzid": ZONE,
         });
         for (name, value) in more.as_object().into_iter().flatten() {
             event[name] = value.clone();
@@ -71,21 +74,43 @@ pub fn fill(dir: &Path, today: NaiveDate) -> anyhow::Result<()> {
     let planning = "Planung des nächsten Quartals mit allen Abteilungen und Gästen";
     let place = json!({ "location": "Besprechungsraum 3" });
     event(&work, planning, at(0, 10, 0)?, at(0, 11, 30)?, place)?;
-    event(
-        &family,
-        "Zahnarzt",
-        at(0, 14, 30)?,
-        at(0, 15, 0)?,
-        json!({}),
-    )?;
+    // The same appointment in both calendars.
+    let dentist = |calendar: &Value| {
+        let start = at(0, 14, 30)?;
+        let made = event(calendar, "Zahnarzt", start, at(0, 15, 0)?, json!({}))?;
+        anyhow::Ok(json!({
+            "calendar_id": calendar, "event_id": made["id"], "title": "Zahnarzt", "start": start,
+        }))
+    };
+    let both = json!({ "event": dentist(&family)?, "other": dentist(&work)? });
+    ask("group_with", both)?;
     event(&family, "Konzert", at(0, 22, 0)?, at(1, 1, 0)?, json!({}))?;
-    let whole_days = json!({ "all_day": true, "tzid": null });
+    let whole_days = json!({ "all_day": true, "tzid": null, "end_tzid": null });
     event(
         &family,
         "Besuch von Oma",
         at(-1, 0, 0)?,
         at(2, 0, 0)?,
         whole_days,
+    )?;
+
+    // A leap year, so that any day is in it.
+    let born = today.with_year(1992).context("a day of 1992")?;
+    let ada = ContactForm {
+        list_id: friends.as_str().context("an id")?.to_owned(),
+        display_name: "Ada Lovelace".into(),
+        emails: vec![TypedChannel {
+            value: "ada@example.com".into(),
+            ..TypedChannel::default()
+        }],
+        birthday: Some(born),
+        ..ContactForm::default()
+    };
+    let ada = json!({ "form": ada, "contact": null, "photo": null });
+    let sure = json!({ "answers": {}, "go": true });
+    ask(
+        "save_contact",
+        json!({ "save": ada, "said": sure, "lang": "de" }),
     )?;
 
     let task = |title: &str, more: Value| {

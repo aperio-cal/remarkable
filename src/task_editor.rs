@@ -4,42 +4,33 @@
 use std::collections::HashMap;
 
 use cal_core::home::{home_for_new, homes_offered, Home};
-use cal_core::message::{key, Slot};
+use cal_core::message::{key, Message, Slot};
+use cal_core::question::Said;
 use cal_core::recurrence_summary::task_repeat_words;
 use cal_core::row_offers::TaskRowFacts;
 use cal_core::task_form::{
     task_form, StoredTask, TaskForm, TaskFormChange, TaskFormGiven, TaskFormOn, TaskFormShown,
     TaskListTakes, TypedDay,
 };
-use cal_core::task_repeat::{number_typed, RepeatEnds, RepeatShown};
+use cal_core::task_repeat::{number_typed, RepeatShown};
 use cal_core::visibility::{LastUsed, SourceKind};
 use cal_core::{
-    MonthDay, PriorityScale, RecurrenceAnchor, RecurrenceFrequency, RecurrencePlacement, Task,
-    TaskAssignment, TaskEffort, TaskPriority, TaskStatus, TaskUser, Weekday,
+    MonthDay, PriorityScale, RecurrenceAnchor, RecurrencePlacement, Task, TaskAssignment,
+    TaskEffort, TaskPriority, TaskStatus, TaskUser,
 };
 use chrono::{Datelike, NaiveDate, NaiveTime};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::app::{App, Place};
+use crate::editor::{choose, set, what_is_new, Editor, Turned};
 use crate::engine::{taken, Answer, Engine};
 use crate::errand::Errand;
-use crate::pick::{self, Around};
+use crate::pick::{self, Around, Choosing, Chosen};
+use crate::repeat::{frequency_word, Ends, RepeatFields, MOST_TURNS};
 use crate::screen::{Act, Back, Block, Choice, Entry, Input, Screen, Tab, Typed};
 use crate::shelf::Shelf;
 use crate::words::Words;
-
-/// So many turns can be asked for.
-const MOST_TURNS: u32 = 9999;
-const WEEKDAYS: [Weekday; 7] = [
-    Weekday::Monday,
-    Weekday::Tuesday,
-    Weekday::Wednesday,
-    Weekday::Thursday,
-    Weekday::Friday,
-    Weekday::Saturday,
-    Weekday::Sunday,
-];
 
 pub(crate) struct TaskEditor {
     /// The screen one came from.
@@ -57,8 +48,7 @@ pub(crate) struct TaskEditor {
     added: usize,
     /// The subtasks it has already.
     below: Vec<Task>,
-    /// What is chosen on a screen of its own, the innermost last.
-    choosing: Vec<Choosing>,
+    choosing: Choosing,
     shelf: Shelf,
     around: Around,
     /// With whom each list is shared, as far as somebody asked.
@@ -67,16 +57,10 @@ pub(crate) struct TaskEditor {
     own_people: HashMap<String, TaskUser>,
 }
 
-struct Choosing {
-    field: String,
-    /// The month that is looked at, where it is a day.
-    month: NaiveDate,
-}
-
 /// What became of a task that was saved or deleted (`host_core::task_actions::TaskDone`).
 #[derive(Deserialize)]
 struct Done {
-    said: cal_core::message::Message,
+    said: Message,
     stands: String,
     task: Option<Task>,
     to_create: Vec<String>,
@@ -97,9 +81,10 @@ impl TaskEditor {
         })
     }
 
-    /// A new one, planned for `day`.
+    /// A new one, planned for `day`. `title`: what was typed for it so far.
     pub fn new(
         day: Option<NaiveDate>,
+        title: String,
         from: String,
         engine: &Engine,
         words: &Words,
@@ -111,10 +96,13 @@ impl TaskEditor {
         let on = TaskFormOn::New {
             list_id: list.unwrap_or_default(),
             parent_id: None,
-            title: String::new(),
+            title,
             day,
         };
-        Self::on(on, from, shelf, engine, words)
+        let mut editor = Self::on(on, from, shelf, engine, words)?;
+        // It is not saved anywhere yet.
+        editor.opened.title.clear();
+        Ok(editor)
     }
 
     fn on(
@@ -125,12 +113,6 @@ impl TaskEditor {
         words: &Words,
     ) -> Answer<Self> {
         let form = task_form(on);
-        let settings = &shelf.settings;
-        let around = Around {
-            today: words.today(),
-            week_starts_on: settings.week_starts_on,
-            time_step: settings.time_step_minutes,
-        };
         let mut editor = Self {
             from,
             task: None,
@@ -140,9 +122,9 @@ impl TaskEditor {
             subtask: String::new(),
             added: 0,
             below: Vec::new(),
-            choosing: Vec::new(),
+            choosing: Choosing::default(),
+            around: shelf.around(words),
             shelf,
-            around,
             people: HashMap::new(),
             own_people: engine.ask("own_people", &json!({}))?,
         };
@@ -180,104 +162,6 @@ impl TaskEditor {
         let mut all = self.subtasks.clone();
         all.extend(typed.map(str::to_owned));
         all
-    }
-
-    /// Whether something would be lost with it.
-    pub fn is_changed(&self) -> bool {
-        self.form.is_changed(&self.opened, &self.new_subtasks())
-    }
-
-    /// Keep what was typed into the fields that are to be seen.
-    pub fn take(&mut self, typed: &Typed, words: &Words) {
-        let screen = self.screen(words);
-        for (id, text) in typed.iter().filter(|(id, _)| screen.has_field(id)) {
-            let repeat = &mut self.form.repeat;
-            match id.as_str() {
-                "title" => self.form.title.clone_from(text),
-                "description" => self.form.description.clone_from(text),
-                "repeat.interval" => {
-                    let least = u32::from(repeat.placement == RecurrencePlacement::Schedule);
-                    let typed = number_typed(text, least, u32::MAX);
-                    repeat.interval = typed.unwrap_or(repeat.interval);
-                }
-                "repeat.count" => {
-                    let typed = number_typed(text, 1, MOST_TURNS);
-                    repeat.count = typed.unwrap_or(repeat.count);
-                }
-                "repeat.day_of_month" => {
-                    let typed = number_typed(text, 1, 31).and_then(|day| day.try_into().ok());
-                    if typed.is_some() || text.trim().is_empty() {
-                        repeat.day_of_month = typed;
-                    }
-                }
-                _ => self.subtask.clone_from(text),
-            }
-        }
-    }
-
-    /// Go to where the value of `field` is chosen.
-    pub fn choose(&mut self, field: String) {
-        let day = self.day(&field).or(self.form.planned.day);
-        let month = day.unwrap_or(self.around.today);
-        self.choosing.push(Choosing { field, month });
-    }
-
-    /// Whether something was being chosen, which it is not any more.
-    pub fn is_chosen(&mut self) -> bool {
-        self.choosing.pop().is_some()
-    }
-
-    pub fn turn(&mut self, to: NaiveDate) {
-        if let Some(choosing) = self.choosing.last_mut() {
-            choosing.month = to;
-        }
-    }
-
-    /// What has to be fetched before `field` can be chosen.
-    pub fn missing(&self, field: &str, words: &Words) -> Option<Errand> {
-        let list = &self.form.list_id;
-        let is_known = field != "assignees" || self.people.contains_key(list);
-        (!is_known).then(|| Errand {
-            call: "task_list_members",
-            arguments: json!({ "list_id": list }),
-            busy: words.text("dialogs.task.assignees.loading"),
-            through: people_came,
-            said: None,
-            question: None,
-        })
-    }
-
-    /// `field` holds `value` now.
-    pub fn set(&mut self, field: &str, value: Value, engine: &Engine, words: &Words) -> Answer<()> {
-        let form = &mut self.form;
-        match field {
-            "section" => form.section_id = taken(value)?,
-            "color" => form.color_label = taken(value)?,
-            "effort" => form.effort = taken(value)?,
-            "reminder_days" => form.deadline_reminder_days = taken(value)?,
-            "assignees" => form.assignees = taken(value)?,
-            "planned.until" => form.planned.until = taken(value)?,
-            "deadline.time" => form.deadline.time = taken(value)?,
-            "planned.day" if !value.is_null() => form.planned.day = taken(value)?,
-            "deadline.day" if !value.is_null() => form.deadline.day = taken(value)?,
-            "repeat.placement" => form.repeat.placement = taken(value)?,
-            "repeat.anchor" => form.repeat.anchor = taken(value)?,
-            "repeat.until" => form.repeat.until = taken(value)?,
-            "subtasks" => self.subtasks = taken(value)?,
-            "subtask" => {
-                self.subtasks = self.new_subtasks();
-                self.subtask.clear();
-                self.added += 1;
-            }
-            _ => match fixed_date(field) {
-                Some(at) => self.set_fixed_date(at, taken(value)?),
-                None => self.change(field, value)?,
-            },
-        }
-        if field == "list" {
-            self.read_sections(engine, words);
-        }
-        Ok(())
     }
 
     /// Set a field that takes others along.
@@ -338,36 +222,6 @@ impl TaskEditor {
         }
     }
 
-    pub fn save(&mut self, words: &Words) -> Errand {
-        // The typed one goes along, and must not be added once more meanwhile.
-        self.subtasks = self.new_subtasks();
-        self.subtask.clear();
-        let save = json!({
-            "form": self.form, "task": self.task, "subtasks": self.subtasks,
-            "today": words.today(),
-        });
-        Errand {
-            call: "save_task",
-            arguments: json!({ "save": save }),
-            busy: words.own("saving"),
-            through: |app, answer| through(app, answer, false),
-            said: Some(Default::default()),
-            question: None,
-        }
-    }
-
-    pub fn delete(&self, words: &Words) -> Errand {
-        let deletion = json!({ "task": self.task, "today": words.today() });
-        Errand {
-            call: "delete_task",
-            arguments: json!({ "deletion": deletion }),
-            busy: words.own("deleting"),
-            through: |app, answer| through(app, answer, true),
-            said: Some(Default::default()),
-            question: None,
-        }
-    }
-
     /// It goes on as the editor of what was created, where a part is still to be.
     fn goes_on(&mut self, task: Task, to_create: Vec<String>) {
         let left_on = std::mem::take(&mut self.form.left_on);
@@ -380,38 +234,10 @@ impl TaskEditor {
         self.subtasks = to_create;
     }
 
-    pub fn screen(&self, words: &Words) -> Screen {
-        let mut screen = Screen {
-            name: format!("{}/task", self.from),
-            back: Some(Back {
-                text: words.own("back"),
-                act: Act::Back,
-            }),
-            ..Screen::default()
-        };
-        for choosing in &self.choosing {
-            screen.name = format!("{}/{}", screen.name, choosing.field);
-        }
-        match self.choosing.last() {
-            Some(choosing) => self.choices(choosing, words, &mut screen),
-            None => self.whole(words, &mut screen),
-        }
-        screen
-    }
-
     fn whole(&self, words: &Words, screen: &mut Screen) {
         let form = &self.form;
         let shown = self.shown();
         let text = |name: &str| words.text(&format!("dialogs.task.{name}"));
-        let set = |field: &str, value: Value| Act::Set {
-            field: field.to_owned(),
-            value,
-        };
-        let choose = |field: &str| {
-            Some(Act::Choose {
-                field: field.to_owned(),
-            })
-        };
         screen.title = text(match self.task {
             Some(_) => "editTitle",
             None => "newTitle",
@@ -422,6 +248,10 @@ impl TaskEditor {
             .as_ref()
             .and_then(|task| words.waits(task.pending));
         screen.text(waits.unwrap_or_default());
+        if self.task.is_none() {
+            let day = form.planned.day;
+            screen.body.push(what_is_new(false, day, words));
+        }
         screen.field(
             "title",
             text("fields.title"),
@@ -524,9 +354,7 @@ impl TaskEditor {
             }
             screen.line(text("fields.assignees"), names, choose("assignees"));
         }
-        let color = form.color_label.as_ref();
-        let color = color.and_then(|id| self.shelf.label(id));
-        let color = color.map_or_else(|| text("noColorLabel"), |label| label.name.clone());
+        let color = self.shelf.color_name(form.color_label.as_ref(), words);
         screen.line(text("fields.colorLabel"), color, choose("color"));
         let description = text("fields.description");
         screen.field(
@@ -555,11 +383,7 @@ impl TaskEditor {
         screen: &mut Screen,
     ) {
         let text = |name: &str| words.text(&format!("dialogs.task.fields.{named}.{name}"));
-        let choose = |what: &str| {
-            Some(Act::Choose {
-                field: format!("{field}.{what}"),
-            })
-        };
+        let choose = |what: &str| choose(format!("{field}.{what}"));
         let day = typed
             .day
             .map(|day| words.slot(Slot::NamedDate { named_date: day }));
@@ -594,10 +418,7 @@ impl TaskEditor {
             let remove = key("dialogs.task.subtasks.removeAria").with("title", title.as_str());
             screen.body.push(Block::Row {
                 text: words.say(&remove.into()),
-                act: Act::Set {
-                    field: "subtasks".into(),
-                    value: json!(others),
-                },
+                act: set("subtasks", json!(others)),
             });
         }
         if !more {
@@ -607,16 +428,12 @@ impl TaskEditor {
         // One of its own for each, so that the next one begins empty.
         let id = format!("subtask.{}", self.added);
         screen.field(&id, text("newAria"), self.subtask.clone(), Input::Text);
-        let add = Act::Set {
-            field: "subtask".into(),
-            value: Value::Null,
-        };
-        screen.button(text("addButton"), add);
+        screen.button(text("addButton"), set("subtask", Value::Null));
     }
 
-    /// What `choosing` can be.
-    fn choices(&self, choosing: &Choosing, words: &Words, screen: &mut Screen) {
-        let field = choosing.field.as_str();
+    /// What can be chosen for `chosen`.
+    fn choices(&self, chosen: &Chosen, words: &Words, screen: &mut Screen) {
+        let field = chosen.field.as_str();
         let form = &self.form;
         let text = |name: &str| words.text(&format!("dialogs.task.{name}"));
         let take = |value: Value| Act::Take {
@@ -627,7 +444,7 @@ impl TaskEditor {
             screen.title = title;
             let taken = self.day(field);
             let clear = clear.filter(|_| taken.is_some());
-            self.around.day(field, choosing.month, taken, words, screen);
+            self.around.day(field, chosen.month, taken, words, screen);
             if let Some(clear) = clear {
                 pick::none(field, clear, screen);
             }
@@ -669,16 +486,8 @@ impl TaskEditor {
             }
             "color" => {
                 screen.title = text("fields.colorLabel");
-                let labels = self.shelf.labels_offered(form.color_label.as_ref());
-                let none = form.color_label.is_none();
-                let none = Choice::new(text("noColorLabel"), none, take(Value::Null));
-                let labels = labels.map(|label| Choice {
-                    text: label.name.clone(),
-                    color: Some(label.hex.clone()),
-                    taken: form.color_label.as_ref() == Some(&label.id),
-                    act: take(json!(label.id)),
-                });
-                screen.choice(String::new(), std::iter::once(none).chain(labels));
+                let current = form.color_label.as_ref();
+                self.shelf.colors(field, current, words, screen);
             }
             "reminder_days" => {
                 screen.title = text("fields.deadlineReminder.label");
@@ -736,12 +545,12 @@ impl TaskEditor {
             &shown.assignees,
             shown.assignment == TaskAssignment::Multiple,
         );
-        let set = |value: Value| {
-            let field = "assignees".to_owned();
-            match several {
-                true => Act::Set { field, value },
-                false => Act::Take { field, value },
-            }
+        let set = |value: Value| match several {
+            true => set("assignees", value),
+            false => Act::Take {
+                field: "assignees".to_owned(),
+                value,
+            },
         };
         // Whoever has it is there, also where the list is not shared with them any more.
         let mut all: Vec<&TaskUser> = assigned.iter().collect();
@@ -781,62 +590,20 @@ impl TaskEditor {
     fn repeat(&self, shown: &RepeatShown, words: &Words, screen: &mut Screen) {
         let repeat = &self.form.repeat;
         let text = |name: &str| words.text(&format!("dialogs.task.recurrence.{name}"));
-        let set = |field: &str, value: Value| Act::Set {
-            field: format!("repeat.{field}"),
-            value,
+        let fields = RepeatFields {
+            of: "dialogs.task",
+            words,
         };
-        let choose = |field: String| {
-            Some(Act::Choose {
-                field: format!("repeat.{field}"),
-            })
-        };
-        let none = repeat.frequency.is_none();
-        let none = Choice::new(text("none"), none, set("frequency", Value::Null));
-        let frequencies = shown.frequencies.iter();
-        // What the list does not keep cannot be chosen; what the task has stays to be read.
-        let frequencies = frequencies
-            .filter(|one| one.kept || repeat.frequency == Some(one.frequency))
-            .map(|one| {
-                let is_it = repeat.frequency == Some(one.frequency);
-                let name = text(frequency_word(one.frequency));
-                Choice::new(name, is_it, set("frequency", json!(one.frequency)))
-            });
-        screen.choice(String::new(), std::iter::once(none).chain(frequencies));
+        fields.frequencies(&shown.frequencies, repeat.frequency, screen);
         let Some(frequency) = repeat.frequency else {
             return;
         };
-
         if let Some(interval) = shown.interval {
-            let unit = json!(frequency);
-            let unit = unit.as_str().unwrap_or_default().to_uppercase();
-            let unit = key(format!("dialogs.task.recurrence.unit.{unit}"));
-            let label = key("dialogs.task.recurrence.intervalLabel").with("unit", unit);
-            let label = words.say(&label.into());
-            let value = interval.value.to_string();
-            match interval.kept {
-                true => screen.field("repeat.interval", label, value, Input::Number),
-                false => screen.line(label, value, None),
-            }
-            if interval.least == 0 {
-                screen.text(text("backlogIntervalHint"));
-            }
+            let hint = (interval.least == 0).then(|| text("backlogIntervalHint"));
+            fields.interval(frequency, interval.value, interval.kept, hint, screen);
         }
         if shown.weekdays.is_some_and(|it| it.kept) {
-            let days = WEEKDAYS.map(|day| {
-                let mut then = repeat.weekdays.clone();
-                let is_on = then.contains(&day);
-                match is_on {
-                    true => then.retain(|one| *one != day),
-                    false => then.push(day),
-                }
-                let name = text(&format!("short.{}", &day.word()[..3]));
-                Choice::new(name, is_on, set("weekdays", json!(then)))
-            });
-            screen.body.push(Block::Choice {
-                label: text("weekdays"),
-                several: true,
-                options: days.into(),
-            });
+            fields.weekdays(&repeat.weekdays, screen);
         }
         if shown.day_of_month.is_some_and(|it| it.kept) {
             let day = repeat.day_of_month.map(|day| day.to_string());
@@ -849,44 +616,21 @@ impl TaskEditor {
                 act: None,
             });
         }
-
-        let ends = shown.ends.iter();
-        let ends = ends
-            .filter(|one| one.kept || one.ends == repeat.ends)
-            .map(|one| {
-                let name = text(match one.ends {
-                    RepeatEnds::Never => "end.never",
-                    RepeatEnds::After => "end.count",
-                    RepeatEnds::OnDate => "end.until",
-                });
-                Choice::new(name, one.ends == repeat.ends, set("ends", json!(one.ends)))
-            });
-        screen.choice(text("endLabel"), ends);
-        let mut kept = shown.ends.iter().filter(|one| one.kept);
-        let is_kept = kept.any(|one| one.ends == repeat.ends);
-        match (repeat.ends, is_kept) {
-            (RepeatEnds::Never, _) => {}
-            (RepeatEnds::After, true) => {
-                let count = repeat.count.to_string();
-                screen.field("repeat.count", text("countLabel"), count, Input::Number);
-            }
-            (RepeatEnds::After, false) => {
-                screen.line(text("countLabel"), repeat.count.to_string(), None);
-            }
-            (RepeatEnds::OnDate, kept) => {
-                let day = repeat.until.map(|day| Slot::NamedDate { named_date: day });
-                let day = day.map_or(String::new(), |day| words.slot(day));
-                let act = choose("until".into()).filter(|_| kept);
-                screen.line(text("untilLabel"), day, act);
-            }
-        }
+        let ends = Ends {
+            offered: &shown.ends,
+            taken: repeat.ends,
+            count: repeat.count,
+            until: repeat.until,
+            until_label: text("untilLabel"),
+        };
+        fields.ends(&ends, screen);
 
         let of = |to, name: &str| {
             let is_it = repeat.placement == to;
             Choice::new(
                 text(&format!("placement.{name}")),
                 is_it,
-                set("placement", json!(to)),
+                set("repeat.placement", json!(to)),
             )
         };
         let placements = [
@@ -899,7 +643,7 @@ impl TaskEditor {
             Choice::new(
                 text(&format!("anchor.{name}")),
                 is_it,
-                set("anchor", json!(to)),
+                set("repeat.anchor", json!(to)),
             )
         };
         let anchors = [
@@ -959,6 +703,146 @@ impl TaskEditor {
     }
 }
 
+impl Editor for TaskEditor {
+    fn from(&self) -> &str {
+        &self.from
+    }
+
+    fn title(&self) -> &str {
+        &self.form.title
+    }
+
+    fn is_changed(&self, but_title: bool) -> bool {
+        let mut form = self.form.clone();
+        if but_title {
+            form.title.clone_from(&self.opened.title);
+        }
+        form.is_changed(&self.opened, &self.new_subtasks())
+    }
+
+    fn take(&mut self, typed: &Typed, words: &Words) {
+        let screen = self.screen(words);
+        let interval = self.shown().repeat.and_then(|repeat| repeat.interval);
+        let interval = interval.map_or(1..=1, |it| it.least..=it.most);
+        for (id, text) in typed.iter().filter(|(id, _)| screen.has_field(id)) {
+            let repeat = &mut self.form.repeat;
+            match id.as_str() {
+                "title" => self.form.title.clone_from(text),
+                "description" => self.form.description.clone_from(text),
+                "repeat.interval" => {
+                    let typed = number_typed(text, *interval.start(), *interval.end());
+                    repeat.interval = typed.unwrap_or(repeat.interval);
+                }
+                "repeat.count" => {
+                    let typed = number_typed(text, 1, MOST_TURNS);
+                    repeat.count = typed.unwrap_or(repeat.count);
+                }
+                "repeat.day_of_month" => {
+                    let typed = number_typed(text, 1, 31).and_then(|day| day.try_into().ok());
+                    if typed.is_some() || text.trim().is_empty() {
+                        repeat.day_of_month = typed;
+                    }
+                }
+                _ => self.subtask.clone_from(text),
+            }
+        }
+    }
+
+    fn choosing(&mut self) -> &mut Choosing {
+        &mut self.choosing
+    }
+
+    fn choose(&mut self, field: String) {
+        let day = self.day(&field).or(self.form.planned.day);
+        let month = day.unwrap_or(self.around.today);
+        self.choosing.open(field, month);
+    }
+
+    fn missing(&self, field: &str, words: &Words) -> Option<Errand> {
+        let list = &self.form.list_id;
+        let is_known = field != "assignees" || self.people.contains_key(list);
+        let busy = || words.text("dialogs.task.assignees.loading");
+        let asked = json!({ "list_id": list });
+        (!is_known).then(|| Errand::new("task_list_members", asked, busy(), people_came))
+    }
+
+    fn set(
+        &mut self,
+        field: &str,
+        value: Value,
+        _: &Said,
+        engine: &Engine,
+        words: &Words,
+    ) -> Answer<Turned> {
+        let form = &mut self.form;
+        match field {
+            "section" => form.section_id = taken(value)?,
+            "color" => form.color_label = taken(value)?,
+            "effort" => form.effort = taken(value)?,
+            "reminder_days" => form.deadline_reminder_days = taken(value)?,
+            "assignees" => form.assignees = taken(value)?,
+            "planned.until" => form.planned.until = taken(value)?,
+            "deadline.time" => form.deadline.time = taken(value)?,
+            "planned.day" if !value.is_null() => form.planned.day = taken(value)?,
+            "deadline.day" if !value.is_null() => form.deadline.day = taken(value)?,
+            "repeat.placement" => form.repeat.placement = taken(value)?,
+            "repeat.anchor" => form.repeat.anchor = taken(value)?,
+            "repeat.until" => form.repeat.until = taken(value)?,
+            "subtasks" => self.subtasks = taken(value)?,
+            "subtask" => {
+                self.subtasks = self.new_subtasks();
+                self.subtask.clear();
+                self.added += 1;
+            }
+            _ => match fixed_date(field) {
+                Some(at) => self.set_fixed_date(at, taken(value)?),
+                None => self.change(field, value)?,
+            },
+        }
+        if field == "list" {
+            self.read_sections(engine, words);
+        }
+        Ok(Turned::default())
+    }
+
+    fn save(&mut self, words: &Words) -> Result<Errand, Message> {
+        // The typed one goes along, and must not be added once more where the form stays.
+        self.added += usize::from(!self.subtask.trim().is_empty());
+        self.subtasks = self.new_subtasks();
+        self.subtask.clear();
+        let save = json!({
+            "form": self.form, "task": self.task, "subtasks": self.subtasks,
+            "today": words.today(),
+        });
+        let then = |app: &mut App, answer| through(app, answer, false);
+        let save = json!({ "save": save });
+        Ok(Errand::new("save_task", save, words.own("saving"), then).asks())
+    }
+
+    fn delete(&self, words: &Words) -> Errand {
+        let deletion = json!({ "task": self.task, "today": words.today() });
+        let then = |app: &mut App, answer| through(app, answer, true);
+        let deletion = json!({ "deletion": deletion });
+        Errand::new("delete_task", deletion, words.own("deleting"), then).asks()
+    }
+
+    fn screen(&self, words: &Words) -> Screen {
+        let mut screen = Screen {
+            name: self.choosing.name(format!("{}/task", self.from)),
+            back: Some(Back {
+                text: words.own("back"),
+                act: Act::Back,
+            }),
+            ..Screen::default()
+        };
+        match self.choosing.current() {
+            Some(chosen) => self.choices(chosen, words, &mut screen),
+            None => self.whole(words, &mut screen),
+        }
+        screen
+    }
+}
+
 /// Before the place of one of the days a year on which it comes back.
 const FIXED_DATE: &str = "repeat.fixed_dates.";
 
@@ -976,15 +860,6 @@ fn comes_next(date: MonthDay, today: NaiveDate) -> Option<NaiveDate> {
 
 fn clock(time: NaiveTime) -> String {
     time.format("%H:%M").to_string()
-}
-
-fn frequency_word(frequency: RecurrenceFrequency) -> &'static str {
-    match frequency {
-        RecurrenceFrequency::Daily => "daily",
-        RecurrenceFrequency::Weekly => "weekly",
-        RecurrenceFrequency::Monthly => "monthly",
-        RecurrenceFrequency::Yearly => "yearly",
-    }
 }
 
 fn homes(shelf: &Shelf) -> Vec<Home> {

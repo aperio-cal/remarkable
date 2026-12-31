@@ -100,16 +100,11 @@ impl Join {
             "values": self.form.values(),
             "device_name": self.device_name,
         });
-        Errand {
-            call: "choose_sync_place",
-            arguments: json!({
-                "place": place, "passphrase": self.passphrase, "lang": words.language,
-            }),
-            busy: words.text("dialogs.settings.sync.adapterConnecting"),
-            through: joined,
-            said: Some(Default::default()),
-            question: None,
-        }
+        let chosen = json!({
+            "place": place, "passphrase": self.passphrase, "lang": words.language,
+        });
+        let busy = words.text("dialogs.settings.sync.adapterConnecting");
+        Errand::new("choose_sync_place", chosen, busy, joined).asks()
     }
 
     pub fn screen(&self, words: &Words) -> Screen {

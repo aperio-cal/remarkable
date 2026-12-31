@@ -26,16 +26,18 @@ fn a_day_and_its_week() {
     assert_eq!(
         body(&screen),
         [
-            "Ganztags Besuch von Oma (2/3) (Familie)",
-            "09:00–09:15 Standup (Arbeit)",
-            "10:00–11:30 Planung des nächsten Quartals mit allen Abteilungen und Gästen \
+            "1. Ganztags Besuch von Oma (2/3) (Familie)",
+            "2. Ganztags Ada Lovelace (34) (Geburtstage – Freunde)",
+            "3. 09:00–09:15 Standup (Arbeit)",
+            "4. 10:00–11:30 Planung des nächsten Quartals mit allen Abteilungen und Gästen \
              (Arbeit · Besprechungsraum 3)",
-            "14:30–15:00 Zahnarzt (Familie)",
-            "1/2. 17:00–18:00 [ ] Einkaufen (Zuhause)",
-            "22:00–24:00 Konzert (1/2) (Familie)",
+            // One line, although it is in two calendars.
+            "5. 14:30–15:00 Zahnarzt (Arbeit · Familie)",
+            "6/7. 17:00–18:00 [ ] Einkaufen (Zuhause)",
+            "8. 22:00–24:00 Konzert (1/2) (Familie)",
             "# Aufgaben",
-            "3/4. [/] Geschenk besorgen (Zuhause · bis 21. Juni)",
-            "5/6. [ ] Steuererklärung (Zuhause · fällig)",
+            "9/10. [/] Geschenk besorgen (Zuhause · bis 21. Juni)",
+            "11/12. [ ] Steuererklärung (Zuhause · fällig)",
         ]
     );
     let blue = Some("#1f5fbf");
@@ -43,7 +45,8 @@ fn a_day_and_its_week() {
         Block::Entry(entry) if entry.color.as_deref() == blue => Some(entry.title.as_str()),
         _ => None,
     });
-    assert_eq!(colours.count(), 2);
+    // The dentist among them, as one of its two.
+    assert_eq!(colours.count(), 3);
 
     // One day on, by what the bar says; the concert ends there.
     let next = screen
@@ -54,7 +57,7 @@ fn a_day_and_its_week() {
         .unwrap();
     let screen = device.tap(next.act.clone());
     assert_eq!(screen.title, "Freitag, 19. Juni 2026");
-    assert_eq!(body(&screen)[1], "00:00–01:00 Konzert (2/2) (Familie)");
+    assert_eq!(body(&screen)[1], "2. 00:00–01:00 Konzert (2/2) (Familie)");
 
     let week = device.tap(show(View::Week, Some(TODAY)));
     assert!(
@@ -77,7 +80,7 @@ fn a_day_and_its_week() {
         [
             "1. # Montag, 15. Juni",
             "2. # Dienstag, 16. Juni",
-            "09:00–09:15 Standup (Arbeit)"
+            "3. 09:00–09:15 Standup (Arbeit)"
         ]
     );
 
@@ -92,8 +95,12 @@ fn a_day_and_its_week() {
     let sources = device.tap(family.1);
     assert!(!switch(&sources, "Familie").0);
     let screen = device.tap(show(View::Day, Some(TODAY)));
-    assert!(!body(&screen).iter().any(|line| line.contains("Familie")));
-    assert_eq!(body(&screen).len(), 6);
+    // Only the dentist stays, who is in the other calendar as well.
+    let lines = body(&screen);
+    let family = lines.iter().filter(|line| line.contains("Familie"));
+    let family: Vec<_> = family.collect();
+    assert_eq!(family, ["4. 14:30–15:00 Zahnarzt (Arbeit · Familie)"]);
+    assert_eq!(lines.len(), 8);
 }
 
 fn switch(screen: &Screen, name: &str) -> (bool, Act) {

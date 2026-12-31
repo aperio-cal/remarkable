@@ -6,13 +6,16 @@
 mod adapters;
 mod app;
 mod calendar;
+mod editor;
 pub mod engine;
 mod errand;
+mod event_editor;
 mod form;
 mod join;
 #[cfg(unix)]
 pub mod loader;
 mod pick;
+mod repeat;
 pub mod screen;
 mod secrets;
 mod shelf;

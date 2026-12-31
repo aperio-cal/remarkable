@@ -10,16 +10,19 @@ use cal_core::task_form::TaskListTakes;
 use cal_core::task_status::priority_i18n_key;
 use cal_core::{shown_color, ColorLabel, ColorLabelId, ColorSources, Section, Task, TaskStatus};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::engine::{Answer, Engine};
-use crate::screen::{Act, Entry};
+use crate::pick::Around;
+use crate::screen::{Act, Choice, Entry, Screen};
 use crate::sources::{Listed, Sources};
 use crate::words::Words;
 
 /// How long the sections of lists that were never read may keep a screen waiting. They go on
 /// being fetched, and the next look has them.
 const SECTIONS_WITHIN: Duration = Duration::from_secs(2);
+
+const NO_COLOR: &str = "dialogs.task.noColorLabel";
 
 pub(crate) struct Shelf {
     pub sources: Sources,
@@ -54,22 +57,50 @@ impl Shelf {
         self.sections.extend(read);
     }
 
+    /// How the calendar stands here.
+    pub fn around(&self, words: &Words) -> Around {
+        Around {
+            today: words.today(),
+            week_starts_on: self.settings.week_starts_on,
+            time_step: self.settings.time_step_minutes,
+        }
+    }
+
     /// What a task list keeps of its tasks.
     pub fn takes(&self, list: &str) -> Option<TaskListTakes> {
         self.sources.list(list)?.takes.clone()
     }
 
-    pub fn label(&self, id: &ColorLabelId) -> Option<&ColorLabel> {
-        self.labels.iter().find(|label| label.id == *id)
+    /// What the colour `id` is called, or that there is none.
+    pub fn color_name(&self, id: Option<&ColorLabelId>, words: &Words) -> String {
+        let mut labels = self.labels.iter();
+        let label = labels.find(|label| Some(&label.id) == id);
+        label.map_or_else(|| words.text(NO_COLOR), |label| label.name.clone())
     }
 
-    /// Those with a name, and `current`, which may be a colour alone.
-    pub fn labels_offered<'a>(
-        &'a self,
-        current: Option<&'a ColorLabelId>,
-    ) -> impl Iterator<Item = &'a ColorLabel> {
+    /// The colours for `field`, which holds `current`: those with a name, and that one, which may
+    /// be a colour alone.
+    pub fn colors(
+        &self,
+        field: &str,
+        current: Option<&ColorLabelId>,
+        words: &Words,
+        screen: &mut Screen,
+    ) {
+        let take = |value| Act::Take {
+            field: field.to_owned(),
+            value,
+        };
+        let none = Choice::new(words.text(NO_COLOR), current.is_none(), take(Value::Null));
         let labels = self.labels.iter();
-        labels.filter(move |label| !label.ad_hoc || Some(&label.id) == current)
+        let labels = labels.filter(|label| !label.ad_hoc || Some(&label.id) == current);
+        let labels = labels.map(|label| Choice {
+            text: label.name.clone(),
+            color: Some(label.hex.clone()),
+            taken: current == Some(&label.id),
+            act: take(json!(label.id)),
+        });
+        screen.choice(String::new(), std::iter::once(none).chain(labels));
     }
 
     pub fn color(&self, own: &ColorSources) -> Option<String> {

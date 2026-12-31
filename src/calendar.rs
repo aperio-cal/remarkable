@@ -3,7 +3,7 @@
 use cal_core::calendar_week::calendar_week;
 use cal_core::calendar_window::{CalendarWindow, DayRow, InOrder, TaskRow, WindowDay};
 use cal_core::message::{key, Slot};
-use cal_core::row_offers::TaskRowFacts;
+use cal_core::row_offers::{EventOffer, TaskRowFacts};
 use cal_core::view_days::{other_period, view_days, DatedView};
 use cal_core::visibility::SourceKind;
 use cal_core::{ColorSources, Event, Task, WallPolicy, Zone};
@@ -13,6 +13,7 @@ use serde_json::json;
 use crate::engine::{Answer, Engine};
 use crate::screen::{Act, Block, Entry, Icon, Screen, Tab, View};
 use crate::shelf::{inside, with_sections, Shelf};
+use crate::sources::Listed;
 use crate::words::Words;
 
 const MINUTES_PER_DAY: u16 = 24 * 60;
@@ -207,9 +208,26 @@ impl Calendar {
             title,
             detail,
             color: self.shelf.color(&own),
+            act: self.opens(row),
             is_off: event.cancelled,
             ..Entry::default()
         }
+    }
+
+    /// What opens an appointment, where it can be opened.
+    fn opens(&self, row: &DayRow) -> Option<Act> {
+        let shown = &self.window.shown[row.shown];
+        let can = &self.window.offers.get(shown.event)?.can;
+        let opens = |offer| matches!(offer, &EventOffer::Edit | &EventOffer::View);
+        let event = &self.window.events[shown.event];
+        let calendar = self.shelf.sources.calendar(&event.calendar_id);
+        let is_birthday = calendar.is_some_and(Listed::is_birthdays);
+        let at = shown.occurrence.as_ref().map(|one| one.start);
+        (is_birthday || can.iter().any(opens)).then(|| Act::OpenEvent {
+            id: event.id.clone(),
+            calendar: event.calendar_id.clone(),
+            at: at.or(is_birthday.then_some(event.start)),
+        })
     }
 
     /// From when to when it runs on this day. One that runs past midnight says the part that

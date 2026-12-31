@@ -46,6 +46,9 @@
     "untilAdd": "Ende hinzufügen",
     "untilClear": "Ende entfernen"
   },
+  "event": {
+    "toSend": "Das Tablet hat kein Mailprogramm. Sag den Teilnehmern selbst Bescheid."
+  },
   "saving": "Wird gespeichert …",
   "deleting": "Wird gelöscht …",
   "alone": "{{it}}"

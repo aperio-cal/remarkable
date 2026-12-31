@@ -10,7 +10,7 @@ use std::sync::mpsc::{channel, Receiver};
 
 use aperio_remarkable::screen::{Act, Block, Cell, Screen, Sent};
 use aperio_remarkable::{text, App, News};
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
 
 pub struct Device {
     app: App,
@@ -112,4 +112,48 @@ pub fn body(screen: &Screen) -> Vec<String> {
     };
     let lines = text::drawn(&screen);
     lines.lines().skip(2).map(str::to_owned).collect()
+}
+
+/// The day it is in Berlin.
+pub fn today() -> NaiveDate {
+    let berlin = cal_core::Zone::named("Europe/Berlin").unwrap();
+    berlin.wall(Utc::now()).date()
+}
+
+/// What stands on the line called `label`.
+pub fn value<'a>(screen: &'a Screen, label: &str) -> &'a str {
+    let value = screen.body.iter().find_map(|block| match block {
+        Block::Line {
+            label: one, value, ..
+        }
+        | Block::Field {
+            label: one, value, ..
+        } if one == label => Some(value),
+        _ => None,
+    });
+    value.unwrap_or_else(|| panic!("{label}: {screen:?}"))
+}
+
+/// Which of those under `label` are taken.
+pub fn taken(screen: &Screen, label: &str) -> Vec<String> {
+    let options = screen.body.iter().find_map(|block| match block {
+        Block::Choice {
+            label: one,
+            options,
+            ..
+        } if one == label => Some(options),
+        _ => None,
+    });
+    let options = options.unwrap_or_else(|| panic!("{label}: {screen:?}"));
+    let taken = options.iter().filter(|option| option.taken);
+    taken.map(|option| option.text.clone()).collect()
+}
+
+/// The titles of the tasks on the screen.
+pub fn titles(screen: &Screen) -> Vec<&str> {
+    let titles = screen.body.iter().filter_map(|block| match block {
+        Block::Entry(entry) => Some(entry.title.as_str()),
+        _ => None,
+    });
+    titles.collect()
 }

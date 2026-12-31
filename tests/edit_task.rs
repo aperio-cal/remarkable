@@ -3,58 +3,15 @@
 
 mod device;
 
-use aperio_remarkable::screen::{Act, Block, Screen};
-use chrono::{Datelike, Days, NaiveDate, Utc};
-use device::{body, Device};
-
-fn today() -> NaiveDate {
-    let berlin = cal_core::Zone::named("Europe/Berlin").unwrap();
-    berlin.wall(Utc::now()).date()
-}
-
-/// What stands on the line called `label`.
-fn value<'a>(screen: &'a Screen, label: &str) -> &'a str {
-    let value = screen.body.iter().find_map(|block| match block {
-        Block::Line {
-            label: one, value, ..
-        }
-        | Block::Field {
-            label: one, value, ..
-        } if one == label => Some(value),
-        _ => None,
-    });
-    value.unwrap_or_else(|| panic!("{label}: {screen:?}"))
-}
-
-/// Which of those under `label` are taken.
-fn taken(screen: &Screen, label: &str) -> Vec<String> {
-    let options = screen.body.iter().find_map(|block| match block {
-        Block::Choice {
-            label: one,
-            options,
-            ..
-        } if one == label => Some(options),
-        _ => None,
-    });
-    let options = options.unwrap_or_else(|| panic!("{label}: {screen:?}"));
-    let taken = options.iter().filter(|option| option.taken);
-    taken.map(|option| option.text.clone()).collect()
-}
-
-/// The titles of the tasks on the screen.
-fn titles(screen: &Screen) -> Vec<&str> {
-    let titles = screen.body.iter().filter_map(|block| match block {
-        Block::Entry(entry) => Some(entry.title.as_str()),
-        _ => None,
-    });
-    titles.collect()
-}
+use aperio_remarkable::screen::{Act, Block};
+use chrono::{Datelike, Days};
+use device::{body, taken, titles, today, value, Device};
 
 #[test]
 fn a_new_task_has_everything_that_was_chosen() {
     let today = today();
     let (mut device, day) = Device::new(today);
-    let screen = device.tap(day.action.unwrap().act);
+    let screen = device.tap(Act::NewTask { day: Some(today) });
     assert_eq!(screen.title, "Neue Aufgabe");
     assert_eq!(screen.name, format!("{}/task", day.name));
     assert_eq!(value(&screen, "Liste"), "Zuhause");
@@ -200,6 +157,20 @@ fn what_was_typed_is_not_lost_without_a_word() {
     assert_eq!(screen.name, "tasks");
     assert!(screen.notice.unwrap().contains("Einkaufen"));
     assert!(!titles(&device.tap(Act::OpenTasks)).contains(&"Einkaufen"));
+}
+
+#[test]
+fn a_typed_subtask_goes_along_once() {
+    let (mut device, _) = Device::new(today());
+    device.tap(Act::NewTask { day: None });
+    // There is no title yet, so the form stays, with the subtask among those to create.
+    let screen = device.type_and_tap(&[("subtask.0", "Eimer holen")], Act::Save);
+    assert_eq!(screen.title, "Neue Aufgabe");
+    assert!(screen.has_field("subtask.1"));
+    device.type_and_tap(&[("title", "Fegen")], Act::Save);
+    let screen = device.tap(Act::OpenTasks);
+    let subtasks = titles(&screen).into_iter();
+    assert_eq!(subtasks.filter(|title| *title == "Eimer holen").count(), 1);
 }
 
 #[test]

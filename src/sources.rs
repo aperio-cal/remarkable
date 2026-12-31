@@ -48,6 +48,13 @@ struct Birthdays {
     list_name: String,
 }
 
+impl Listed {
+    /// It is made of the birthdays of an address book.
+    pub fn is_birthdays(&self) -> bool {
+        self.birthdays.is_some()
+    }
+}
+
 impl Sources {
     pub fn read(engine: &Engine, words: &Words) -> Answer<Self> {
         let lang = json!({ "lang": words.language });

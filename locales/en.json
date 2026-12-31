@@ -46,6 +46,9 @@
     "untilAdd": "Add an end",
     "untilClear": "Remove the end"
   },
+  "event": {
+    "toSend": "The tablet has no mail app. Please tell the guests yourself."
+  },
   "saving": "Saving …",
   "deleting": "Deleting …",
   "alone": "{{it}}"
