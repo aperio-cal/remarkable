@@ -156,7 +156,8 @@ Item {
             say({ name: "i", title: "I", body: [...rows, field, row("After")] });
             const body = find(main, item => item.pageCount !== undefined);
             const input = find(main, item => item.acceptableInput !== undefined);
-            while (input.mapToItem(body, 0, 0).y > body.height)
+            const seen = find(body, item => item.clip);
+            while (input.mapToItem(body, 0, 0).y + input.height > seen.height)
                 body.turn(1);
             mouseClick(input);
             // As if the keyboard came.
