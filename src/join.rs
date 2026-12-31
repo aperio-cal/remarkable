@@ -1,16 +1,16 @@
 //! Joining the sync: the tablet gets its calendars, tasks and accounts from there. Only the place
 //! of the dataset and its passphrase are typed here.
 
-use cal_core::message::{key, words as spoken, Message};
+use cal_core::message::{words as spoken, Message};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::app::{App, Place};
+use crate::app::App;
 use crate::engine::{taken, Answer, Engine};
 use crate::errand::Errand;
 use crate::form::Form;
 use crate::screen::{Act, Block, Choice, Input, Screen, Typed};
-use crate::words::Words;
+use crate::words::{own, Words};
 
 /// What the others call this device, until somebody types something else.
 const DEVICE: &str = "reMarkable";
@@ -28,6 +28,8 @@ pub(crate) struct Join {
 #[derive(Default, Deserialize)]
 struct Places {
     kinds: Vec<Kind>,
+    /// Those that need an account signed in to, which cannot be done here yet.
+    by_account: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -113,7 +115,7 @@ impl Join {
     pub fn screen(&self, words: &Words) -> Screen {
         let text = |name: &str| words.text(&format!("dialogs.settings.sync.{name}"));
         let mut screen = Screen {
-            name: "join",
+            name: "join".into(),
             title: words.own("join.title"),
             ..Screen::default()
         };
@@ -129,6 +131,11 @@ impl Join {
             label: words.own("join.where"),
             options: kinds.collect(),
         });
+        if !self.places.by_account.is_empty() {
+            let names = self.places.by_account.join(", ");
+            let not_yet = own("join.byAccount").with("names", names);
+            screen.text(words.say(&not_yet.into()));
+        }
         self.form.show(words, &mut screen);
         screen.body.push(Block::Field {
             id: "passphrase".into(),
@@ -156,12 +163,12 @@ fn joined(app: &mut App, answer: Answer<Value>) {
         Ok(chosen) => {
             let mut said = chosen.said;
             if chosen.stands != "nothing" {
-                app.place = Place::Home;
+                app.go_in();
                 if !chosen.signed_out.is_empty() {
                     let names = chosen.signed_out.iter().map(|it| it.display_name.as_str());
                     let names = names.collect::<Vec<_>>().join(", ");
-                    let signed_out = key("join.signedOut").with("names", names);
-                    let signed_out = app.words.own_with(&signed_out.into());
+                    let signed_out = own("join.signedOut").with("names", names);
+                    let signed_out = app.words.say(&signed_out.into());
                     said.0.push(spoken(signed_out));
                 }
             }

@@ -1,0 +1,151 @@
+//! The calendars and the task lists there are, and which of them this device shows.
+
+use cal_core::color::ContainerColor;
+use cal_core::message::key;
+use cal_core::sources::{source_tree, AccountOfSources, Source, SourceRow, SourceRows};
+use cal_core::visibility::{SourceKind, Visibility};
+use cal_core::ColorLabelId;
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::engine::{Answer, Engine};
+use crate::screen::{Act, Block, Screen};
+use crate::words::{own, Words};
+
+pub(crate) struct Sources {
+    calendars: Vec<Listed>,
+    lists: Vec<Listed>,
+    visibility: Visibility,
+}
+
+/// What is read of a calendar or a list (`host_core::wire`).
+#[derive(Deserialize)]
+pub(crate) struct Listed {
+    pub id: String,
+    pub account_id: String,
+    pub name: String,
+    pub color: Option<ContainerColor>,
+    #[serde(default)]
+    pub color_label: Option<ColorLabelId>,
+    #[serde(default)]
+    parent_id: Option<String>,
+    #[serde(default)]
+    read_only: bool,
+    #[serde(default)]
+    birthdays: Option<Birthdays>,
+}
+
+/// It is made of the birthdays of an address book.
+#[derive(Deserialize)]
+struct Birthdays {
+    list_name: String,
+}
+
+impl Sources {
+    pub fn read(engine: &Engine, words: &Words) -> Answer<Self> {
+        let lang = json!({ "lang": words.language });
+        let mut calendars: Vec<Listed> = engine.ask("list_calendars", &lang)?;
+        for calendar in &mut calendars {
+            if let Some(Birthdays { list_name }) = &calendar.birthdays {
+                let name = key("birthdays.calendarName").with("list", list_name.clone());
+                calendar.name = words.say(&name.into());
+            }
+        }
+        Ok(Self {
+            calendars,
+            lists: engine.ask("list_task_lists", &json!({}))?,
+            visibility: engine.ask("visibility", &json!({}))?,
+        })
+    }
+
+    pub fn calendar(&self, id: &str) -> Option<&Listed> {
+        self.calendars.iter().find(|one| one.id == id)
+    }
+
+    pub fn list(&self, id: &str) -> Option<&Listed> {
+        self.lists.iter().find(|one| one.id == id)
+    }
+
+    /// The ids of those that are shown.
+    pub fn shown(&self, kind: SourceKind) -> Vec<&str> {
+        let shown = self.of(kind).iter().filter(|one| self.shows(kind, one));
+        shown.map(|one| one.id.as_str()).collect()
+    }
+
+    fn of(&self, kind: SourceKind) -> &[Listed] {
+        match kind {
+            SourceKind::Calendars => &self.calendars,
+            SourceKind::Tasks => &self.lists,
+            SourceKind::Contacts => &[],
+        }
+    }
+
+    fn shows(&self, kind: SourceKind, one: &Listed) -> bool {
+        self.visibility.shows(kind, &one.id, one.read_only)
+    }
+
+    /// All of them to switch on and off, by their accounts.
+    pub fn screen(&self, engine: &Engine, words: &Words) -> Answer<Screen> {
+        let accounts: Vec<AccountOfSources> =
+            engine.ask("list_accounts", &json!({ "lang": words.language }))?;
+        let rows = |kind| {
+            let rows = self.of(kind).iter().map(|one| SourceRow {
+                id: one.id.clone(),
+                account_id: one.account_id.clone(),
+                name: one.name.clone(),
+                parent_id: one.parent_id.clone(),
+                shown: self.shows(kind, one),
+            });
+            rows.collect()
+        };
+        let tree = source_tree(&SourceRows {
+            accounts: accounts.clone(),
+            calendars: rows(SourceKind::Calendars),
+            task_lists: rows(SourceKind::Tasks),
+            contact_lists: Vec::new(),
+            language: words.language.to_owned(),
+        });
+        let mut screen = Screen {
+            name: "sources".into(),
+            title: words.own("sources.title"),
+            ..Screen::default()
+        };
+        screen.text(words.own("sources.why"));
+        for account in tree {
+            let named = accounts.iter().find(|one| one.id == account.id);
+            let named = named.map_or("", |one| &one.display_name);
+            for section in account.sections {
+                let kind = match section.kind {
+                    SourceKind::Calendars => words.text("dialogs.search.calendarsLabel"),
+                    _ => words.text("dialogs.search.listsLabel"),
+                };
+                let heading = own("sources.of").with("account", named).with("kind", kind);
+                screen.body.push(Block::Heading {
+                    text: words.say(&heading.into()),
+                    act: None,
+                });
+                self.switches(section.kind, &section.sources, "", &mut screen);
+            }
+        }
+        Ok(screen)
+    }
+
+    /// A list below another one is named with it.
+    fn switches(&self, kind: SourceKind, sources: &[Source], above: &str, screen: &mut Screen) {
+        for source in sources {
+            let one = self.of(kind).iter().find(|one| one.id == source.id);
+            let name = one.map_or("", |one| &one.name);
+            let text = format!("{above}{name}");
+            screen.body.push(Block::Switch {
+                text: text.clone(),
+                on: source.shown,
+                act: Act::ShowSource {
+                    kind,
+                    id: source.id.clone(),
+                    shown: !source.shown,
+                },
+            });
+            self.switches(kind, &source.sources, &format!("{text} / "), screen);
+        }
+    }
+}

@@ -5,7 +5,9 @@ use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::sync::mpsc::channel;
 
-use crate::screen::{Act, Block, Input, Screen, Sent, Typed};
+use cal_core::TaskStatus;
+
+use crate::screen::{Act, Block, Entry, Input, Screen, Sent, Typed};
 use crate::App;
 
 /// Run the app with what it keeps in `dir`, until the input ends. `draw` puts a screen into words
@@ -23,7 +25,7 @@ pub fn run(
         let _ = told.send(news);
     });
     let mut typed = Typed::new();
-    let mut name = "";
+    let mut name = String::new();
     let mut show = |app: &mut App, typed: &mut Typed| {
         // A line goes on until all it did is through.
         while app.is_busy() {
@@ -33,7 +35,7 @@ pub fn run(
         let mut screen = app.screen();
         if screen.name != name {
             typed.clear();
-            name = screen.name;
+            name.clone_from(&screen.name);
         }
         for block in &mut screen.body {
             if let Block::Field { id, value, .. } = block {
@@ -80,9 +82,16 @@ pub fn drawn(screen: &Screen) -> String {
     if let Some(back) = &screen.back {
         to_tap(&mut lines, &back.text);
     }
+    for tab in &screen.bar {
+        let taken = if tab.taken { " [x]" } else { "" };
+        to_tap(&mut lines, &format!("{}{taken}", tab.text));
+    }
     for block in &screen.body {
         match block {
             Block::Text { text } => lines.push(text.clone()),
+            Block::Heading { text, act: None } => lines.push(format!("# {text}")),
+            Block::Heading { text, .. } => to_tap(&mut lines, &format!("# {text}")),
+            Block::Entry(entry) => lines.push(in_a_line(entry)),
             Block::Row { text, .. } | Block::Button { text, .. } => to_tap(&mut lines, text),
             Block::Switch { text, on, .. } => {
                 to_tap(&mut lines, &format!("{} {text}", mark(*on)));
@@ -114,6 +123,25 @@ pub fn drawn(screen: &Screen) -> String {
     lines.join("\n") + "\n"
 }
 
+/// "09:00–10:00 Standup (Work · Room 1)".
+fn in_a_line(entry: &Entry) -> String {
+    let mut line = entry.from.clone();
+    line.extend(entry.to.iter().flat_map(|to| ["–", to]));
+    if let Some(state) = entry.state {
+        line += match state {
+            TaskStatus::Open => " [ ]",
+            TaskStatus::InProgress => " [/]",
+            TaskStatus::Completed => " [x]",
+            TaskStatus::Cancelled => " [-]",
+        };
+    }
+    line += &format!(" {}", entry.title);
+    if !entry.detail.is_empty() {
+        line += &format!(" ({})", entry.detail);
+    }
+    line.trim_start().to_owned()
+}
+
 fn mark(on: bool) -> &'static str {
     if on {
         "[x]"
@@ -143,9 +171,11 @@ fn said(screen: &Screen, line: &str) -> Said {
     let (number, text) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
     let mut all: Vec<(Option<&String>, Option<&Act>)> = Vec::new();
     all.extend(screen.back.iter().map(|back| (None, Some(&back.act))));
+    all.extend(screen.bar.iter().map(|tab| (None, Some(&tab.act))));
     for block in &screen.body {
         match block {
-            Block::Text { .. } => {}
+            Block::Text { .. } | Block::Heading { act: None, .. } | Block::Entry(_) => {}
+            Block::Heading { act: Some(act), .. } => all.push((None, Some(act))),
             Block::Field { id, act, .. } => all.push((Some(id), act.as_ref())),
             Block::Row { act, .. } | Block::Button { act, .. } | Block::Switch { act, .. } => {
                 all.push((None, Some(act)));

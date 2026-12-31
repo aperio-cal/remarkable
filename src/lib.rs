@@ -5,7 +5,8 @@
 
 mod adapters;
 mod app;
-mod engine;
+mod calendar;
+pub mod engine;
 mod errand;
 mod form;
 mod join;
@@ -13,6 +14,7 @@ mod join;
 pub mod loader;
 pub mod screen;
 mod secrets;
+mod sources;
 pub mod text;
 mod words;
 mod zone;

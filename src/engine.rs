@@ -73,6 +73,14 @@ impl Engine {
         });
     }
 
+    /// Do `then` after a while.
+    pub fn later(&self, wait: Duration, then: impl FnOnce() + Send + 'static) {
+        self.runtime.spawn(async move {
+            tokio::time::sleep(wait).await;
+            then();
+        });
+    }
+
     /// Somebody looks at the app from now on: a round of the sync begins, and what the
     /// accounts have is fetched, again and again.
     pub fn is_looked_at(&self) {
