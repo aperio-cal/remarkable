@@ -4,7 +4,14 @@
 //! the tablet has: where the database is, where passwords are kept, which adapters are there.
 
 mod adapters;
+mod app;
+#[cfg(unix)]
+pub mod loader;
+pub mod screen;
 mod secrets;
+pub mod text;
+mod words;
+mod zone;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,6 +22,7 @@ use plugin_core::PluginManager;
 use serde_json::Value;
 use tokio::runtime::Runtime;
 
+pub use app::App;
 pub use secrets::FileSecrets;
 
 /// The tablet has two cores.
@@ -60,14 +68,6 @@ impl Engine {
             Some(ok) => Ok(ok.take()),
             None => Err(anyhow!("{name}: {}", answer["error"])),
         }
-    }
-
-    pub fn host(&self) -> &Arc<Host> {
-        &self.host
-    }
-
-    pub fn runtime(&self) -> &Runtime {
-        &self.runtime
     }
 }
 

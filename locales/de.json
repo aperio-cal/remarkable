@@ -1,0 +1,18 @@
+{
+  "zone": {
+    "title": "Wo bist du?",
+    "why": "Das Tablet kennt deine Zeitzone nicht. Wähle sie aus, damit deine Termine zur richtigen Zeit erscheinen.",
+    "search": "Stadt suchen",
+    "change": "Zeitzone ändern"
+  },
+  "home": {
+    "title": "Aperio",
+    "empty": "Hier ist noch nichts eingerichtet.",
+    "holds": "{{calendars}} Kalender, {{lists}} Aufgabenlisten",
+    "zone": "Zeitzone: {{zone}}",
+    "version": "Version {{version}}, Kern {{core}}"
+  },
+  "failed": {
+    "title": "Aperio konnte nicht starten"
+  }
+}

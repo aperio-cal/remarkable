@@ -1,0 +1,149 @@
+// The blocks of a screen, one below the other and in pages: scrolling smears on this display.
+
+import QtQuick
+
+Item {
+    id: root
+
+    property var blocks: []
+    property var typed
+    property string typing
+    property int page: 0
+    // Where each page begins. None begins within a block, unless that is longer than a page.
+    property var begins: [0]
+    readonly property int pageCount: begins.length
+
+    signal tapped(var act)
+    signal typingIn(string id)
+
+    function turn(by) {
+        page = Math.max(0, Math.min(pageCount - 1, page + by));
+    }
+
+    function part() {
+        const all = [0];
+        for (let n = 0; n < rows.count; n++) {
+            const row = rows.itemAt(n);
+            if (row === null)
+                return;
+            const begin = all[all.length - 1];
+            if (row.y > begin && row.y + row.height > begin + height)
+                all.push(row.y);
+            while (row.y + row.height > all[all.length - 1] + height && height > 0)
+                all.push(all[all.length - 1] + height);
+        }
+        begins = all;
+        page = Math.min(page, all.length - 1);
+    }
+
+    clip: true
+    onHeightChanged: Qt.callLater(part)
+
+    DragHandler {
+        target: null
+        onActiveChanged: {
+            if (active)
+                return;
+            const by = activeTranslation;
+            const far = Math.abs(by.x) > Math.abs(by.y) ? by.x : by.y;
+            if (Math.abs(far) > 80)
+                root.turn(far < 0 ? 1 : -1);
+        }
+    }
+
+    Column {
+        id: column
+        width: parent.width
+        y: -(root.begins[root.page] ?? 0)
+        onHeightChanged: Qt.callLater(root.part)
+
+        Repeater {
+            id: rows
+            model: root.blocks
+
+            Loader {
+                id: slot
+                required property var modelData
+                readonly property var block: modelData
+                width: column.width
+                sourceComponent: ({ text: text, field: field, row: row, button: button })[block.kind]
+            }
+        }
+    }
+
+    Component {
+        id: text
+        Text {
+            text: parent.block.text
+            font.pixelSize: 34
+            wrapMode: Text.Wrap
+            bottomPadding: 28
+        }
+    }
+
+    Component {
+        id: field
+        Field {
+            block: parent.block
+            typed: root.typed
+            isTyping: root.typing === parent.block.id
+            onTypingIn: root.typingIn(parent.block.id)
+            onDone: root.tapped(parent.block.act)
+        }
+    }
+
+    Component {
+        id: row
+        Rectangle {
+            implicitHeight: Math.max(96, line.implicitHeight + 40)
+            color: tap.pressed ? "#dddddd" : "white"
+
+            Text {
+                id: line
+                anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
+                text: parent.parent.block.text
+                font.pixelSize: 34
+                wrapMode: Text.Wrap
+            }
+            Rectangle {
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                height: 1
+                color: "#808080"
+            }
+            TapHandler {
+                id: tap
+                onTapped: root.tapped(parent.parent.block.act)
+            }
+        }
+    }
+
+    Component {
+        id: button
+        Item {
+            implicitHeight: 132
+
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(parent.width, label.implicitWidth + 80)
+                height: 96
+                radius: 12
+                border { width: 3; color: "black" }
+                color: tap.pressed ? "#dddddd" : "white"
+
+                Text {
+                    id: label
+                    anchors.fill: parent
+                    text: parent.parent.parent.block.text
+                    font.pixelSize: 34
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+                TapHandler {
+                    id: tap
+                    onTapped: root.tapped(parent.parent.parent.block.act)
+                }
+            }
+        }
+    }
+}
