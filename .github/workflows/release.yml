@@ -1,0 +1,42 @@
+name: Release
+
+# A tag `v*` makes a draft of a release, with the file to install. Somebody reads it, says what is
+# new, and publishes it.
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  version:
+    name: The tag is the app's version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          app=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          echo "tag $GITHUB_REF_NAME, app $app"
+          [ "$GITHUB_REF_NAME" = "v$app" ]
+
+  tablet:
+    name: Tablet
+    needs: version
+    uses: ./.github/workflows/tablet.yml
+
+  release:
+    name: Draft
+    needs: tablet
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aperio
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          file="Aperio-${GITHUB_REF_NAME#v}-remarkable.tar"
+          mv aperio.tar "$file"
+          gh release create "$GITHUB_REF_NAME" "$file" --draft --verify-tag \
+            --title "Aperio for the reMarkable $GITHUB_REF_NAME"

@@ -25,7 +25,8 @@ cargo run -- --text some-folder en
 
 On the tablet it needs the developer mode and AppLoad, which
 [Vellum](https://github.com/vellum-dev/vellum) installs. The folder that AppLoad starts is the
-artifact `aperio` of the workflow "CI". With the tablet on the USB cable:
+file of a release, and between two of them the artifact `aperio` of the workflow "CI". With the
+tablet on the USB cable:
 
 ```sh
 scp -O aperio.tar root@10.11.99.1:/tmp/
@@ -60,6 +61,12 @@ cargo fmt -p aperio-remarkable -p remarkable-xtask -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+## Release it
+
+Raise `version` in `Cargo.toml` with a pull request, then push a tag of the same version, as
+`v0.1.0`. The workflow "Release" makes a draft with the file to install. Say there what is new, and
+publish it.
 
 ## The core and the adapters
 

@@ -112,47 +112,6 @@ jobs:
           path: pictures
           if-no-files-found: error
 
-  # The program as the tablet runs it, built on a machine of its kind. The system there has
-  # glibc 2.39 (3.27); what is built on 22.04 asks for no newer one than 2.35.
   tablet:
     name: Tablet
-    runs-on: ubuntu-22.04-arm
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-
-      - name: Build
-        run: cargo build --release --locked
-
-      - name: It starts here
-        run: |
-          printf '1 berl\n2\n' | target/release/aperio --text data de | tee said.txt
-          grep -q "Zeitzone: Europe/Berlin" said.txt
-          target/release/aperio --text data de < /dev/null | grep -q "Zeitzone: Europe/Berlin"
-
-      - name: What it asks of the system
-        run: |
-          ls -l target/release/aperio
-          objdump -p target/release/aperio | grep NEEDED
-          newest=$(objdump -T target/release/aperio | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
-          echo "newest glibc symbol: $newest"
-          [ "$(printf '%s\n' "$newest" GLIBC_2.39 | sort -V | tail -n 1)" = GLIBC_2.39 ]
-
-      - name: The folder AppLoad starts
-        run: cargo xtask bundle target/release/aperio aperio
-
-      # In a tar file the program stays one that can be started.
-      - run: tar -cf aperio.tar aperio
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: aperio
-          path: aperio.tar
-          if-no-files-found: error
+    uses: ./.github/workflows/tablet.yml
