@@ -17,6 +17,8 @@ use crate::App;
 
 /// Messages of AppLoad's own have kinds from here on: an interface came or went.
 const OF_THE_LOADER: u32 = 0xFFFF_FFF0;
+/// And this one: the app is to end.
+const END: u32 = 0xFFFF_FFFF;
 /// What the interface and the app say to each other.
 const WHOLE: u32 = 1;
 /// A part of what the app says: more follows.
@@ -117,6 +119,9 @@ fn next(socket: &Socket) -> Option<Sent> {
         }
         let mut text = vec![0; length];
         if length > 0 && read(socket, &mut text).ok()? < length {
+            return None;
+        }
+        if kind == END {
             return None;
         }
         if kind >= OF_THE_LOADER {
@@ -256,7 +261,8 @@ mod tests {
         let screen = loader.screen();
         assert_eq!(screen["body"][1]["value"], "xyzzy");
 
-        drop(loader);
+        // It ends as it is told to, though the socket is still there.
+        loader.send(END, "");
         assert_eq!(app.join().unwrap(), Ok(()));
     }
 }
