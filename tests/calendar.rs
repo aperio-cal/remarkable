@@ -58,7 +58,7 @@ fn a_day_and_its_week() {
 
     let week = device.tap(show(View::Week, Some(TODAY)));
     assert!(
-        week.title.contains("15. bis 21. Juni 2026"),
+        week.title == "KW 25, 15. bis 21. Juni 2026",
         "{}",
         week.title
     );

@@ -82,11 +82,11 @@ impl Calendar {
             View::Week => {
                 let settings = &self.shelf.settings;
                 let week = calendar_week(first, settings.week_starts_on);
-                let words_of_it = match settings.week_numbers {
-                    true => &week.sentence,
-                    false => &week.range,
-                };
-                ("week", words.say(words_of_it))
+                let mut title = words.say(&week.range);
+                if settings.week_numbers {
+                    title = format!("{}, {title}", words.say(&week.label));
+                }
+                ("week", title)
             }
         };
         let mut screen = Screen {

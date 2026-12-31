@@ -21,6 +21,7 @@ Item {
             width: parent.width
             text: root.entry.from ?? ""
             font { pixelSize: 32; bold: true }
+            rightPadding: 12
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: 22
         }
