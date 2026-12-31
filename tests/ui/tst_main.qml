@@ -103,6 +103,70 @@ Item {
             compare(input().text, "");
         }
 
+        function test_a_form_with_everything() {
+            const act = name => ({ do: "take_zone", zone: name });
+            const field = (id, input) => ({
+                kind: "field", id: id, label: id, hint: "About " + id, value: "", input: input
+            });
+            const option = (text, taken) => ({ text: text, taken: taken, act: act(text) });
+            const button = { kind: "button", text: "Go", act: act("Go") };
+            const screen = {
+                name: "g", title: "G", back: { text: "Back", act: { do: "back" } },
+                body: [
+                    { kind: "choice", label: "Which", options: [option("One", false), option("Two", true)] },
+                    { kind: "switch", text: "On", on: true, act: act("Off") },
+                    field("name", "text"), field("password", "secret"), field("port", "number"), button
+                ],
+                notice: "It did not work"
+            };
+            say(screen);
+            for (const [text, sent] of [["One", act("One")], ["On", act("Off")], ["Back", { do: "back" }]]) {
+                mouseClick(textItem(text));
+                compare(lastSent().tapped.act, sent);
+            }
+            verify(textItem("It did not work"));
+            const inputs = [];
+            find(main, item => {
+                if (item.acceptableInput !== undefined)
+                    inputs.push(item);
+                return false;
+            });
+            compare(inputs.length, 3);
+            mouseClick(inputs[1]);
+            keyClick("x");
+            compare(inputs[1].displayText.length, 1);
+            verify(inputs[1].displayText !== "x");
+            // Done there only puts the keyboard away.
+            const count = loader().sent.length;
+            keyClick(Qt.Key_Return);
+            compare(loader().sent.length, count);
+            verify(!inputs[1].activeFocus);
+            mouseClick(textItem("Go"));
+            compare(lastSent(), { tapped: { act: act("Go"), typed: { password: "x" } } });
+            // A screen without a way back, and with nothing to say, has room for more.
+            const body = find(main, item => item.pageCount !== undefined);
+            const height = body.height;
+            say({ name: "h", title: "H", body: [] });
+            verify(body.height > height);
+        }
+
+        function test_the_field_in_use_stays_in_sight() {
+            const rows = Array.from({ length: 13 }, (_, n) => row("Row " + n));
+            const field = { kind: "field", id: "last", label: "Last", value: "", input: "text" };
+            say({ name: "i", title: "I", body: [...rows, field, row("After")] });
+            const body = find(main, item => item.pageCount !== undefined);
+            const input = find(main, item => item.acceptableInput !== undefined);
+            while (input.mapToItem(body, 0, 0).y > body.height)
+                body.turn(1);
+            mouseClick(input);
+            // As if the keyboard came.
+            tablet.height = 900;
+            wait(50);
+            const top = input.mapToItem(body, 0, 0).y;
+            verify(top >= 0 && top + input.height <= body.height);
+            tablet.height = 1696;
+        }
+
         function test_a_long_list_is_in_pages_and_no_line_is_cut() {
             const names = Array.from({ length: 40 }, (_, n) => "Row " + n);
             say({ name: "e", title: "E", body: names.map(row) });

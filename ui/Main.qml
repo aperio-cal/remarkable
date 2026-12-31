@@ -78,9 +78,16 @@ Rectangle {
         onTriggered: root.grabToImage(result => result.saveToFile(root.screen.picture))
     }
 
+    Back {
+        id: back
+        anchors { left: parent.left; top: parent.top; leftMargin: 48; topMargin: 24 }
+        to: root.screen ? root.screen.back : undefined
+        onTapped: act => root.tap(act)
+    }
+
     Text {
         id: title
-        anchors { left: parent.left; right: parent.right; top: parent.top; margins: 48 }
+        anchors { left: parent.left; right: parent.right; top: back.bottom; margins: 48; topMargin: 24 }
         text: root.screen ? root.screen.title : ""
         font.pixelSize: 52
         font.bold: true
@@ -90,13 +97,36 @@ Rectangle {
     Body {
         id: body
         anchors {
-            left: parent.left; right: parent.right; top: title.bottom; bottom: pages.top
+            left: parent.left; right: parent.right; top: title.bottom; bottom: notice.top
             leftMargin: 48; rightMargin: 48; topMargin: 32
         }
         typed: root.typed
         typing: root.typing
         onTapped: act => root.tap(act)
         onTypingIn: id => root.typing = id
+    }
+
+    // In sight on every page, as it is about what was tapped.
+    Rectangle {
+        id: notice
+        anchors { left: parent.left; right: parent.right; bottom: pages.top; leftMargin: 48; rightMargin: 48 }
+        height: visible ? said.height : 0
+        visible: said.text !== ""
+
+        Rectangle {
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            height: 3
+            color: "black"
+        }
+        Text {
+            id: said
+            width: parent.width
+            text: root.screen ? (root.screen.notice ?? "") : ""
+            font.pixelSize: 32
+            wrapMode: Text.Wrap
+            topPadding: 24
+            bottomPadding: 12
+        }
     }
 
     Pages {

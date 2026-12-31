@@ -21,21 +21,9 @@ Item {
         height: root.height
         visible: isThere
 
-        // Drawn, as no font of the tablet has such an arrow.
-        Canvas {
+        Arrow {
             anchors.centerIn: parent
-            width: 40
-            height: 40
-            onPaint: {
-                const pen = getContext("2d");
-                const x = turn.by < 0 ? [28, 12] : [12, 28];
-                pen.reset();
-                pen.lineWidth = 5;
-                pen.moveTo(x[0], 4);
-                pen.lineTo(x[1], 20);
-                pen.lineTo(x[0], 36);
-                pen.stroke();
-            }
+            isBack: turn.by < 0
         }
         TapHandler {
             onTapped: root.turned(turn.by)

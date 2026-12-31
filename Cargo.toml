@@ -31,7 +31,7 @@ sync-engine = { path = "core/crates/sync-engine" }
 # comes with a newer tag.
 adapter-caldav-plugin = { git = "https://github.com/aperio-cal/caldav", tag = "v0.3.1" }
 adapter-dropbox-plugin = { git = "https://github.com/aperio-cal/dropbox", tag = "v0.3.1" }
-adapter-ews-plugin = { git = "https://github.com/aperio-cal/ews", tag = "v0.3.1" }
+adapter-ews-plugin = { git = "https://github.com/aperio-cal/ews", tag = "v0.3.2" }
 adapter-ftp-plugin = { git = "https://github.com/aperio-cal/ftp", tag = "v0.3.1" }
 adapter-google-plugin = { git = "https://github.com/aperio-cal/google", tag = "v0.3.1" }
 adapter-ical-plugin = { git = "https://github.com/aperio-cal/ical", tag = "v0.3.1" }

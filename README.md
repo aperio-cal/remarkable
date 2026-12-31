@@ -4,8 +4,8 @@ Aperio is a calendar, task and contact app. This repository is to become its app
 reMarkable Paper Pro Move. What Aperio does is decided in its core, which its apps for the
 desktop and the phone are built on as well; it is here as the submodule `core/`.
 
-**This is a beginning.** The app starts, asks for your time zone and opens its database; your
-calendars come next.
+**This is a beginning.** The app asks for your time zone and joins the sync of your other
+devices, which brings your accounts; the calendars come next.
 
 - Website and guides: <https://aperiocal.app>
 - The core, its documentation and the issues of all of Aperio:
@@ -15,7 +15,7 @@ calendars come next.
 ## Try it
 
 On a computer it runs in a terminal. What can be tapped on the tablet has a number there: `2`
-taps, `1 Berlin` types into the first line and is done.
+taps, `1 Berlin` types into the first line. Enter alone shows what is new.
 
 ```sh
 cargo run -- --text some-folder en
@@ -36,6 +36,7 @@ Then open AppLoad on the tablet, tap on "Reload" there, and on Aperio. What it k
 ## How it is made
 
 - `src/app.rs` decides what is on the screen, and `src/screen.rs` says what a screen is made of.
+- `src/errand.rs` goes over the network: it takes a while, and asks where the core has a question.
 - `ui/` draws that in QML, inside the tablet's own software. `src/loader.rs` is the way there.
 - `src/text.rs` draws the same in a terminal.
 - `locales/` holds what only this app says. All other texts come from the core.

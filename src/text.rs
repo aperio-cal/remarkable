@@ -2,35 +2,70 @@
 //! tries it on a computer, or cannot see the tablet.
 
 use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::sync::mpsc::channel;
 
-use crate::screen::{Act, Block, Screen, Sent, Typed};
+use crate::screen::{Act, Block, Input, Screen, Sent, Typed};
 use crate::App;
 
-/// Go on until the input ends. `draw` puts a screen into words ([`drawn`]).
+/// Run the app with what it keeps in `dir`, until the input ends. `draw` puts a screen into words
+/// ([`drawn`]).
 pub fn run(
-    mut app: App,
+    dir: PathBuf,
     language: &str,
     draw: impl Fn(&Screen) -> String,
     input: impl BufRead,
     mut out: impl Write,
 ) -> anyhow::Result<()> {
+    let (told, news) = channel();
+    let mut app = App::new(dir, move |news| {
+        // Nobody listens any more once the app ends.
+        let _ = told.send(news);
+    });
+    let mut typed = Typed::new();
+    let mut name = "";
+    let mut show = |app: &mut App, typed: &mut Typed| {
+        // A line goes on until all it did is through.
+        while app.is_busy() {
+            app.hear(news.recv().expect("the app has the other end"));
+        }
+        news.try_iter().for_each(|news| app.hear(news));
+        let mut screen = app.screen();
+        if screen.name != name {
+            typed.clear();
+            name = screen.name;
+        }
+        for block in &mut screen.body {
+            if let Block::Field { id, value, .. } = block {
+                if let Some(typed) = typed.get(id) {
+                    value.clone_from(typed);
+                }
+            }
+        }
+        out.write_all(draw(&screen).as_bytes())?;
+        out.flush()?;
+        anyhow::Ok(screen)
+    };
     app.take(Sent::Hello {
         language: language.to_owned(),
     });
-    let mut screen = app.screen();
-    out.write_all(draw(&screen).as_bytes())?;
-    out.flush()?;
+    let mut screen = show(&mut app, &mut typed)?;
     for line in input.lines() {
-        match answered(&screen, &line?) {
-            Some(sent) => {
-                app.take(sent);
-                screen = app.screen();
-                out.write_all(draw(&screen).as_bytes())?;
+        match said(&screen, &line?) {
+            Said::Typed(field, text) => {
+                typed.insert(field, text);
+                continue;
             }
-            None => writeln!(out, "?")?,
+            Said::Tapped(field, act) => {
+                typed.extend(field);
+                let typed = typed.clone();
+                app.take(Sent::Tapped { act, typed });
+            }
+            Said::Nothing => {}
         }
-        out.flush()?;
+        screen = show(&mut app, &mut typed)?;
     }
+    app.leave();
     Ok(())
 }
 
@@ -38,19 +73,53 @@ pub fn run(
 pub fn drawn(screen: &Screen) -> String {
     let mut lines = vec![String::new(), screen.title.clone()];
     let mut number = 0;
-    for block in &screen.body {
-        let text = match block {
-            Block::Text { text } => {
-                lines.push(text.clone());
-                continue;
-            }
-            Block::Row { text, .. } | Block::Button { text, .. } => text.clone(),
-            Block::Field { label, value, .. } => format!("{label}: {value}"),
-        };
+    let mut to_tap = |lines: &mut Vec<String>, text: &str| {
         number += 1;
         lines.push(format!("{number}. {text}"));
+    };
+    if let Some(back) = &screen.back {
+        to_tap(&mut lines, &back.text);
     }
+    for block in &screen.body {
+        match block {
+            Block::Text { text } => lines.push(text.clone()),
+            Block::Row { text, .. } | Block::Button { text, .. } => to_tap(&mut lines, text),
+            Block::Switch { text, on, .. } => {
+                to_tap(&mut lines, &format!("{} {text}", mark(*on)));
+            }
+            Block::Choice { label, options } => {
+                lines.push(format!("{label}:"));
+                for option in options {
+                    let text = format!("{} {}", mark(option.taken), option.text);
+                    to_tap(&mut lines, &text);
+                }
+            }
+            Block::Field {
+                label,
+                hint,
+                value,
+                input,
+                ..
+            } => {
+                let value = match input {
+                    Input::Secret => "*".repeat(value.chars().count()),
+                    _ => value.clone(),
+                };
+                to_tap(&mut lines, &format!("{label}: {value}"));
+                lines.extend(hint.clone());
+            }
+        }
+    }
+    lines.extend(screen.notice.iter().map(|notice| format!("! {notice}")));
     lines.join("\n") + "\n"
+}
+
+fn mark(on: bool) -> &'static str {
+    if on {
+        "[x]"
+    } else {
+        "[ ]"
+    }
 }
 
 /// The screen as the interface on the tablet gets it, in one line.
@@ -58,45 +127,93 @@ pub fn as_json(screen: &Screen) -> String {
     serde_json::to_string(screen).expect("a screen is JSON") + "\n"
 }
 
-/// What `line` does: "3" taps the third, "1 Berlin" types into the first and is done there.
-fn answered(screen: &Screen, line: &str) -> Option<Sent> {
-    let (number, typed) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
-    let number: usize = number.parse().ok()?;
-    let mut to_tap = screen.body.iter().filter_map(|block| match block {
-        Block::Text { .. } => None,
-        Block::Field { id, act, .. } => Some((Some(*id), act)),
-        Block::Row { act, .. } | Block::Button { act, .. } => Some((None, act)),
-    });
-    let (field, act): (_, &Act) = to_tap.nth(number.checked_sub(1)?)?;
-    let typed = field.map(|id| (id.to_owned(), typed.to_owned()));
-    Some(Sent::Tapped {
-        act: act.clone(),
-        typed: typed.into_iter().collect::<Typed>(),
-    })
+/// What a line does.
+#[derive(Debug, PartialEq)]
+enum Said {
+    /// It fills this field, and that is all: there is nothing new to see.
+    Typed(String, String),
+    /// It taps, and what it typed goes along.
+    Tapped(Option<(String, String)>, Act),
+    /// It only shows what is new.
+    Nothing,
+}
+
+/// "3" taps the third, "1 Berlin" types into the first and is done there.
+fn said(screen: &Screen, line: &str) -> Said {
+    let (number, text) = line.trim().split_once(' ').unwrap_or((line.trim(), ""));
+    let mut all: Vec<(Option<&String>, Option<&Act>)> = Vec::new();
+    all.extend(screen.back.iter().map(|back| (None, Some(&back.act))));
+    for block in &screen.body {
+        match block {
+            Block::Text { .. } => {}
+            Block::Field { id, act, .. } => all.push((Some(id), act.as_ref())),
+            Block::Row { act, .. } | Block::Button { act, .. } | Block::Switch { act, .. } => {
+                all.push((None, Some(act)));
+            }
+            Block::Choice { options, .. } => {
+                all.extend(options.iter().map(|option| (None, Some(&option.act))));
+            }
+        }
+    }
+    let number = number.parse::<usize>().ok();
+    let to_tap = number.and_then(|number| all.get(number.checked_sub(1)?));
+    let Some((field, act)) = to_tap else {
+        return Said::Nothing;
+    };
+    let typed = field.map(|field| (field.clone(), text.to_owned()));
+    match (typed, act) {
+        (typed, Some(act)) => Said::Tapped(typed, (*act).clone()),
+        (Some((field, text)), None) => Said::Typed(field, text),
+        (None, None) => Said::Nothing,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::screen::{Back, Choice};
+
+    fn zone(zone: &str) -> Act {
+        Act::TakeZone { zone: zone.into() }
+    }
+
+    fn field(id: &str, input: Input, act: Option<Act>) -> Block {
+        Block::Field {
+            id: id.into(),
+            label: id.into(),
+            hint: None,
+            value: "abc".into(),
+            input,
+            act,
+        }
+    }
 
     fn screen() -> Screen {
-        let zone = |zone: &str| Block::Row {
-            text: zone.into(),
-            act: Act::TakeZone { zone: zone.into() },
-        };
+        let options = ["Berlin", "Bonn"].map(|name| Choice {
+            text: name.into(),
+            taken: name == "Bonn",
+            act: zone(name),
+        });
         Screen {
             title: "Where?".into(),
+            back: Some(Back {
+                text: "Back".into(),
+                act: Act::Back,
+            }),
             body: vec![
                 Block::Text { text: "Say".into() },
-                Block::Field {
-                    id: "city",
-                    label: "City".into(),
-                    value: "b".into(),
-                    act: Act::FindZone,
+                field("city", Input::Text, Some(Act::FindZone)),
+                field("secret", Input::Secret, None),
+                Block::Choice {
+                    label: "Near".into(),
+                    options: options.into(),
                 },
-                zone("Berlin"),
-                zone("Bonn"),
+                Block::Row {
+                    text: "Rome".into(),
+                    act: zone("Rome"),
+                },
             ],
+            notice: Some("No".into()),
             ..Screen::default()
         }
     }
@@ -105,29 +222,25 @@ mod tests {
     fn what_can_be_tapped_has_a_number() {
         assert_eq!(
             drawn(&screen()),
-            "\nWhere?\nSay\n1. City: b\n2. Berlin\n3. Bonn\n"
+            "\nWhere?\n1. Back\nSay\n2. city: abc\n3. secret: ***\nNear:\n4. [ ] Berlin\n\
+             5. [x] Bonn\n6. Rome\n! No\n"
         );
     }
 
     #[test]
     fn a_number_taps_and_text_after_it_is_typed() {
         let screen = screen();
-        let tapped = |act, typed: &[(&str, &str)]| {
-            let typed = typed.iter().map(|(id, it)| ((*id).into(), (*it).into()));
-            Some(Sent::Tapped {
-                act,
-                typed: typed.collect(),
-            })
-        };
-        let find = |city| tapped(Act::FindZone, &[("city", city)]);
-        assert_eq!(answered(&screen, "1 New York"), find("New York"));
-        assert_eq!(answered(&screen, "1"), find(""));
-        let bonn = Act::TakeZone {
-            zone: "Bonn".into(),
-        };
-        assert_eq!(answered(&screen, " 3 "), tapped(bonn, &[]));
-        for nothing in ["", "0", "4", "Bonn", "-1"] {
-            assert_eq!(answered(&screen, nothing), None, "{nothing}");
+        let typed = |id: &str, text: &str| (id.to_owned(), text.to_owned());
+        let (secret, open_me) = typed("secret", "open me");
+        assert_eq!(said(&screen, "3 open me"), Said::Typed(secret, open_me));
+        let new_york = Some(typed("city", "New York"));
+        let found = Said::Tapped(new_york, Act::FindZone);
+        assert_eq!(said(&screen, "2 New York"), found);
+        for (line, act) in [("1", Act::Back), (" 5 ", zone("Bonn")), ("6", zone("Rome"))] {
+            assert_eq!(said(&screen, line), Said::Tapped(None, act), "{line}");
+        }
+        for nothing in ["", "0", "7", "Bonn", "-1"] {
+            assert_eq!(said(&screen, nothing), Said::Nothing, "{nothing}");
         }
     }
 }

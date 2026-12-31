@@ -12,7 +12,7 @@ Item {
     signal typingIn
     signal done
 
-    implicitHeight: name.height + frame.height + 40
+    implicitHeight: name.height + frame.height + hint.height + 40
 
     Text {
         id: name
@@ -37,6 +37,13 @@ Item {
             font.pixelSize: 34
             clip: true
             text: root.typed[root.block.id] ?? root.block.value
+            echoMode: root.block.input === "secret" ? TextInput.Password : TextInput.Normal
+            inputMethodHints: ({
+                text: Qt.ImhNone,
+                code: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText,
+                number: Qt.ImhDigitsOnly,
+                secret: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText | Qt.ImhSensitiveData
+            })[root.block.input]
             // A screen that is drawn anew has fields of its own.
             focus: root.isTyping
             onTextEdited: root.typed[root.block.id] = text
@@ -46,6 +53,8 @@ Item {
             }
             onAccepted: {
                 root.typed[root.block.id] = text;
+                focus = false;
+                Qt.inputMethod.hide();
                 root.done();
             }
             Component.onCompleted: {
@@ -53,5 +62,15 @@ Item {
                     forceActiveFocus();
             }
         }
+    }
+
+    Text {
+        id: hint
+        anchors { left: parent.left; right: parent.right; top: frame.bottom }
+        text: root.block.hint ?? ""
+        font.pixelSize: 28
+        wrapMode: Text.Wrap
+        topPadding: 12
+        height: text === "" ? 0 : implicitHeight
     }
 }

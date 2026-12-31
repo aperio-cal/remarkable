@@ -34,6 +34,10 @@ Item {
         }
         begins = all;
         page = Math.min(page, all.length - 1);
+        // The keyboard takes room. The field it writes into stays in sight.
+        const written = blocks.findIndex(block => block.kind === "field" && block.id === typing);
+        if (written >= 0)
+            page = all.findLastIndex(begin => begin <= rows.itemAt(written).y);
     }
 
     clip: true
@@ -71,7 +75,9 @@ Item {
                 required property var modelData
                 readonly property var block: modelData
                 width: column.width
-                sourceComponent: ({ text: text, field: field, row: row, button: button })[block.kind]
+                sourceComponent: ({
+                    text: text, field: field, choice: choice, switch: toggle, row: row, button: button
+                })[block.kind]
             }
         }
     }
@@ -93,7 +99,30 @@ Item {
             typed: root.typed
             isTyping: root.typing === parent.block.id
             onTypingIn: root.typingIn(parent.block.id)
-            onDone: root.tapped(parent.block.act)
+            onDone: {
+                if (parent.block.act)
+                    root.tapped(parent.block.act);
+                else
+                    root.typingIn("");
+            }
+        }
+    }
+
+    Component {
+        id: choice
+        Choice {
+            block: parent.block
+            onTapped: act => root.tapped(act)
+        }
+    }
+
+    Component {
+        id: toggle
+        Option {
+            text: parent.block.text
+            taken: parent.block.on
+            isRound: false
+            onTapped: root.tapped(parent.block.act)
         }
     }
 

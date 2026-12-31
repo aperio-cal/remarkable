@@ -5,14 +5,21 @@
     "search": "Search for a city",
     "change": "Change the time zone"
   },
+  "join": {
+    "title": "Join the sync",
+    "why": "Aperio gets calendars, tasks and accounts from the sync of your other devices. Enter the same place and the same passphrase as there.",
+    "where": "Where the dataset is",
+    "signedOut": "These accounts still need to be signed in to: {{names}}."
+  },
   "home": {
     "title": "Aperio",
-    "empty": "Nothing is set up here yet.",
+    "empty": "Nothing is set up here yet. If you already use Aperio on another device, join its sync.",
     "holds": "{{calendars}} calendars, {{lists}} task lists",
     "zone": "Time zone: {{zone}}",
     "version": "Version {{version}}, core {{core}}"
   },
   "failed": {
     "title": "Aperio could not start"
-  }
+  },
+  "back": "Back"
 }
