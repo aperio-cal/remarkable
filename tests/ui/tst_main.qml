@@ -105,6 +105,9 @@ Item {
             keyClick("r");
             keyClick(Qt.Key_Return);
             compare(lastSent(), { tapped: { act: { do: "find_zone" }, typed: { city: "ber" } } });
+            // The app made something else of it.
+            say({ name: "c", title: "C", body: [Object.assign({}, field, { value: "Berlin" })] });
+            compare(input().text, "Berlin");
             // Another screen begins anew.
             say({ name: "d", title: "D", body: [field] });
             compare(input().text, "");

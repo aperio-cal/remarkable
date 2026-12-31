@@ -53,6 +53,8 @@ pub(crate) struct TaskEditor {
     subtasks: Vec<String>,
     /// What stands in the field for one more.
     subtask: String,
+    /// How many were added from it.
+    added: usize,
     /// The subtasks it has already.
     below: Vec<Task>,
     /// What is chosen on a screen of its own, the innermost last.
@@ -136,6 +138,7 @@ impl TaskEditor {
             form,
             subtasks: Vec::new(),
             subtask: String::new(),
+            added: 0,
             below: Vec::new(),
             choosing: Vec::new(),
             shelf,
@@ -264,6 +267,7 @@ impl TaskEditor {
             "subtask" => {
                 self.subtasks = self.new_subtasks();
                 self.subtask.clear();
+                self.added += 1;
             }
             _ => match fixed_date(field) {
                 Some(at) => self.set_fixed_date(at, taken(value)?),
@@ -601,7 +605,7 @@ impl TaskEditor {
             return;
         }
         // One of its own for each, so that the next one begins empty.
-        let id = format!("subtask.{}", self.subtasks.len());
+        let id = format!("subtask.{}", self.added);
         screen.field(&id, text("newAria"), self.subtask.clone(), Input::Text);
         let add = Act::Set {
             field: "subtask".into(),

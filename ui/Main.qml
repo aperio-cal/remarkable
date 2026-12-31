@@ -43,6 +43,12 @@ Rectangle {
             // Only the way back is of use.
             const kept = Object.keys(root.pages).filter(name => (screen.name + "/").startsWith(name + "/"));
             root.pages = kept.reduce((pages, name) => Object.assign(pages, { [name]: root.pages[name] }), {});
+        } else {
+            // What the app put into a field since holds, and not what was typed there before.
+            const held = root.screen.body.reduce((held, block) => Object.assign(held, { [block.id]: block.value }), {});
+            for (const block of screen.body)
+                if (block.kind === "field" && held[block.id] !== block.value)
+                    delete root.typed[block.id];
         }
         root.screen = screen;
         body.blocks = screen.body;

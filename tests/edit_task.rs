@@ -99,13 +99,17 @@ fn a_new_task_has_everything_that_was_chosen() {
     let screen = device.press("Klein");
     assert_eq!(taken(&screen, "Aufwand"), ["Klein"]);
 
-    // Two subtasks: one that is added, and one that is only typed.
-    let screen = device.type_and_press(&[("subtask.0", "Kanne füllen")], "Hinzufügen");
+    // Two subtasks: one that is added, and one that is only typed. One that is taken away again
+    // does not come back into the field.
+    device.type_and_press(&[("subtask.0", "Schlauch")], "Hinzufügen");
+    let screen = device.press("Unteraufgabe „Schlauch\" entfernen");
+    assert!(screen.has_field("subtask.1"));
+    let screen = device.type_and_press(&[("subtask.1", "Kanne füllen")], "Hinzufügen");
     assert!(body(&screen)
         .iter()
         .any(|line| line.contains("„Kanne füllen")));
     let typed = [
-        ("subtask.1", "Balkon"),
+        ("subtask.2", "Balkon"),
         ("description", "Auch oben\nund unten"),
     ];
     let screen = device.type_and_tap(&typed, Act::Save);
