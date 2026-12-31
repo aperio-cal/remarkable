@@ -195,6 +195,27 @@ Item {
             compare(body.page, 0);
         }
 
+        function test_what_is_said_on_a_later_page_leaves_it_there() {
+            const screen = { name: "j", title: "J", body: Array.from({ length: 40 }, (_, n) => row("Row " + n)) };
+            say(screen);
+            const body = find(main, item => item.pageCount !== undefined);
+            const count = body.pageCount;
+            body.turn(1);
+            say({ ...screen, notice: "It did not work" });
+            verify(body.pageCount >= count);
+            compare(body.page, 1);
+        }
+
+        function test_nothing_of_the_next_page_is_seen() {
+            const long = { kind: "text", text: "A long text. ".repeat(60) };
+            say({ name: "k", title: "K", body: [long, long, long] });
+            const body = find(main, item => item.pageCount !== undefined);
+            verify(body.pageCount > 1);
+            const seen = find(body, item => item.clip);
+            compare(seen.height, body.begins[1]);
+            verify(seen.height < body.height);
+        }
+
         function test_every_screen_of_the_app_is_drawn() {
             const lines = read(Qt.resolvedUrl("screens.jsonl")).split("\n").filter(line => line);
             verify(lines.length > 0);
