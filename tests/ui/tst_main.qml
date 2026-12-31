@@ -84,7 +84,7 @@ Item {
         }
 
         function test_what_is_typed_goes_along() {
-            const field = { kind: "field", id: "city", label: "City", value: "", act: { do: "find_zone" } };
+            const field = { kind: "field", id: "city", label: "City", value: "", input: "text", act: { do: "find_zone" } };
             say({ name: "c", title: "C", body: [field, row("One")] });
             const input = () => find(main, item => item.acceptableInput !== undefined);
             mouseClick(input());

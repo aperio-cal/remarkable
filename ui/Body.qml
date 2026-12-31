@@ -37,7 +37,7 @@ Item {
         // The keyboard takes room. The field it writes into stays in sight.
         const written = blocks.findIndex(block => block.kind === "field" && block.id === typing);
         if (written >= 0)
-            page = all.findLastIndex(begin => begin <= rows.itemAt(written).y);
+            page = all.filter(begin => begin <= rows.itemAt(written).y).length - 1;
     }
 
     clip: true
