@@ -17,6 +17,8 @@ Item {
     // Where each page begins. None begins within a block, unless that is longer than a page.
     property var begins: [0]
     readonly property int pageCount: begins.length
+    // The field that was typed into, until one turns the pages.
+    property string typedInto: ""
     // How large everything is drawn. Smaller than the least nobody could read it.
     property real size: 1
     readonly property real least: 0.78
@@ -40,6 +42,7 @@ Item {
             size = 1;
             gain = least * least;
             isNew = blocks.length > 0;
+            typedInto = "";
         }
         root.blocks = blocks;
         if (page !== undefined)
@@ -47,6 +50,7 @@ Item {
     }
 
     function turn(by) {
+        typedInto = "";
         page = Math.max(0, Math.min(pageCount - 1, page + by));
     }
 
@@ -67,8 +71,9 @@ Item {
             next = 1;
         } else if (size === 1) {
             // Another try only where there is less of it.
+            // What was typed since may have made it lower, which is not what the size did.
             if (tried > 0)
-                gain = tried / high;
+                gain = Math.min(least, tried / high);
             if (high * gain > whole)
                 return true;
             // Lines only become fewer as there is more room beside each other.
@@ -106,14 +111,19 @@ Item {
         }
         begins = all;
         page = Math.min(page, all.length - 1);
-        // The keyboard takes room. The field it writes into stays in sight.
-        const written = blocks.findIndex(block => block.kind === "field" && block.id === typing);
+        // The keyboard takes room, and gives it back. The field it writes into stays in sight.
+        const id = typing || typedInto;
+        const written = blocks.findIndex(block => block.kind === "field" && block.id === id);
         if (written >= 0)
             page = all.filter(begin => begin <= rows.itemAt(written).y).length - 1;
         isNew = false;
     }
 
     onBlocksChanged: isLaidOut = false
+    onTypingChanged: {
+        if (typing !== "")
+            typedInto = typing;
+    }
     onHeightChanged: Qt.callLater(part)
 
     DragHandler {

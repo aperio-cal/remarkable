@@ -181,6 +181,47 @@ Item {
             tablet.height = 1696;
         }
 
+        function test_the_page_of_a_field_is_there_when_the_keyboard_is_gone() {
+            const rows = (from, count) => Array.from({ length: count }, (_, n) => row("Row " + (from + n)));
+            const field = { kind: "field", id: "mid", label: "Mid", value: "", input: "text" };
+            const screen = { name: "k", title: "K", body: [...rows(0, 14), field, ...rows(14, 26)] };
+            say(screen);
+            const body = find(main, item => item.pageCount !== undefined);
+            const input = find(main, item => item.acceptableInput !== undefined);
+            compare(body.page, 0);
+            mouseClick(input);
+            tablet.height = 900;
+            wait(50);
+            // What is a later page beside the keyboard is the first one without it.
+            verify(body.page > 0);
+            input.accepted();
+            tablet.height = 1696;
+            wait(50);
+            compare(body.page, 0);
+            // Where one has turned to is where one stays.
+            body.turn(1);
+            say(screen);
+            compare(body.page, 1);
+        }
+
+        function test_a_form_whose_text_got_shorter_is_on_one_page() {
+            const rows = Array.from({ length: 20 }, (_, n) => row("Row " + n));
+            const form = value => ({ name: "g", title: "G", body: [{ kind: "field", id: "about", label: "About", value: value, input: "long" }, ...rows] });
+            say(form(Array.from({ length: 40 }, () => "Line").join("\n")));
+            const body = find(main, item => item.pageCount !== undefined);
+            compare(body.size, 1);
+            verify(body.pageCount > 1);
+            const area = find(main, item => item.contentHeight !== undefined && item.wrapMode === TextEdit.Wrap && item.cursorPosition !== undefined && item.visible);
+            mouseClick(area, area.width - 10, 10);
+            keyClick(Qt.Key_A, Qt.ControlModifier);
+            keyClick(Qt.Key_Delete);
+            compare(area.text, "");
+            mouseClick(textItem("Row 3"));
+            say(form(""));
+            verify(body.size < 1);
+            compare(body.pageCount, 1);
+        }
+
         function test_a_long_list_is_in_pages_and_no_line_is_cut() {
             const names = Array.from({ length: 40 }, (_, n) => "Row " + n);
             say({ name: "e", title: "E", body: names.map(row) });
