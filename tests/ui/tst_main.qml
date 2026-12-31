@@ -216,7 +216,10 @@ Item {
             keyClick(Qt.Key_A, Qt.ControlModifier);
             keyClick(Qt.Key_Delete);
             compare(area.text, "");
+            // What stands below moves up first.
+            wait(50);
             mouseClick(textItem("Row 3"));
+            compare(lastSent().tapped.act.zone, "Row 3");
             say(form(""));
             verify(body.size < 1);
             compare(body.pageCount, 1);
