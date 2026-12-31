@@ -517,7 +517,7 @@ Item {
 
         function test_every_screen_of_the_app_is_drawn() {
             // Of all of them only these take more than one page.
-            const long = /^(zone|join|week-.*)$|start\.zone$/;
+            const inPages = /^(zone|join|week-.*)$|start\.zone$/;
             const lines = read(Qt.resolvedUrl("screens.jsonl")).split("\n").filter(line => line);
             verify(lines.length > 0);
             const body = find(main, item => item.pageCount !== undefined);
@@ -525,7 +525,7 @@ Item {
                 const screen = JSON.parse(line);
                 say(screen);
                 verify(textItem(screen.title));
-                verify(body.pageCount === 1 || long.test(screen.name), screen.name + " has " + body.pageCount + " pages");
+                verify(body.pageCount === 1 || inPages.test(screen.name), screen.name + " has " + body.pageCount + " pages");
                 for (let page = 0; page < body.pageCount; page++) {
                     const name = String(n + 1).padStart(2, "0") + "-" + screen.name.split("/").join("-") + "-" + (page + 1);
                     grabImage(main).save("pictures/" + name + ".png");
