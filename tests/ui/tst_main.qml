@@ -207,8 +207,8 @@ Item {
         }
 
         function test_nothing_of_the_next_page_is_seen() {
-            const long = { kind: "text", text: "A long text. ".repeat(60) };
-            say({ name: "k", title: "K", body: [long, long, long] });
+            const much = { kind: "text", text: "A long text. ".repeat(60) };
+            say({ name: "k", title: "K", body: [much, much, much] });
             const body = find(main, item => item.pageCount !== undefined);
             verify(body.pageCount > 1);
             const seen = find(body, item => item.clip);
