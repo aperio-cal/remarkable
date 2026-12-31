@@ -30,9 +30,6 @@ pub struct Screen {
     /// What is going on or went wrong, in sight on every page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
-    /// Where the interface puts a picture of it, for whoever cannot look at the tablet.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub picture: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

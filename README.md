@@ -46,7 +46,8 @@ Then open AppLoad on the tablet, tap on "Reload" there, and on Aperio. What it k
   `src/editor.rs` says what both are to the app. `src/repeat.rs` holds the fields of a repetition,
   and `src/pick.rs` how a day, a time or a time zone is chosen.
 - `src/errand.rs` goes over the network: it takes a while, and asks where the core has a question.
-- `ui/` draws that in QML, inside the tablet's own software. `src/loader.rs` is the way there.
+- `ui/` draws that in QML, inside the tablet's own software. `src/loader.rs` is the way there. The
+  display there draws no layers: what needs one ends that software (`tests/interface.rs`).
 - `src/text.rs` draws the same in a terminal.
 - `locales/` holds what only this app says. All other texts come from the core.
 - `cargo xtask bundle` makes the folder for AppLoad.

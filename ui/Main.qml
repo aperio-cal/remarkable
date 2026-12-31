@@ -54,8 +54,6 @@ Rectangle {
         body.blocks = screen.body;
         if (isAnother)
             body.page = root.pages[screen.name] ?? 0;
-        if (screen.picture)
-            picture.restart();
     }
 
     anchors.fill: parent
@@ -82,13 +80,6 @@ Rectangle {
         triggeredOnStart: true
         running: root.screen === null
         onTriggered: root.send({ hello: { language: Qt.locale().name } })
-    }
-
-    // Once everything is laid out.
-    Timer {
-        id: picture
-        interval: 300
-        onTriggered: root.grabToImage(result => result.saveToFile(root.screen.picture))
     }
 
     Back {
