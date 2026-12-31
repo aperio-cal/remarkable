@@ -143,7 +143,6 @@ fn a_week_on_the_grid_of_hours() {
         day: Some(TODAY),
     };
     let week = device.tap(show(View::Week));
-    assert!(!week.is_turned);
     let (hours, days) = grid(&week);
     // Nobody chose any hours: the night is not among them.
     assert_eq!(hours[0], ("07:00", 0.0));
@@ -206,20 +205,16 @@ fn a_week_on_the_grid_of_hours() {
         ]
     );
 
-    // Sideways, and that is remembered. The day stays as it is, and so does what is opened.
-    let look = device.tap(Act::OpenLook);
-    device.tap(lay_out(&look, "Woche im Raster", "Querformat"));
-    let week = device.tap(Act::Back);
-    assert!(week.is_turned);
-    assert!(!device.tap(show(View::Day)).is_turned);
-    let mut device = device.again(&[]);
-    device.tap(show(View::Week));
+    // What is opened there leads back to it.
     let form = device.press("Zahnarzt");
-    assert!(
-        form.name.starts_with("week-") && !form.is_turned,
-        "{form:?}"
-    );
-    assert!(device.tap(Act::Back).is_turned);
+    assert!(form.name.starts_with("week-"), "{form:?}");
+    assert_eq!(grid(&device.tap(Act::Back)).1.len(), 7);
+
+    // The day has its hours where that is chosen, and that is remembered.
+    let look = device.tap(Act::OpenLook);
+    device.tap(lay_out(&look, "Tag", "Stundenraster"));
+    let mut device = device.again(&[]);
+    assert_eq!(grid(&device.tap(show(View::Day))).1.len(), 1);
 
     // The hours that were chosen, wherever that was.
     let mut device = device.again(&[("dayStartMin", 9 * 60 + 30), ("dayEndMin", 15 * 60)]);

@@ -125,6 +125,14 @@ Item {
             typedInto = typing;
     }
     onHeightChanged: Qt.callLater(part)
+    // The tablet was turned: how large it goes is another matter then.
+    onWidthChanged: {
+        size = 1;
+        gain = least * least;
+        tried = 0;
+        isNew = blocks.length > 0;
+        isLaidOut = false;
+    }
 
     DragHandler {
         // How far it went. The handler's own number is zero again as it ends.

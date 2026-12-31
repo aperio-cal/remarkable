@@ -32,9 +32,6 @@
   },
   "look": {
     "title": "View",
-    "weekGrid": "Week on the grid",
-    "upright": "Upright",
-    "sideways": "Sideways",
     "sources": "Calendars and task lists",
     "sourcesWhy": "What you switch off here is hidden on this tablet only.",
     "of": "{{account}}: {{kind}}"

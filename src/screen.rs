@@ -32,8 +32,6 @@ pub struct Screen {
     /// What is going on or went wrong, in sight on every page.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
-    /// The tablet is held sideways for it.
-    pub is_turned: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]

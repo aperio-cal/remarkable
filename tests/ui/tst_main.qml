@@ -25,6 +25,17 @@ Item {
         name: "Main"
         when: windowShown
 
+        function turnTablet(isWide) {
+            tablet.width = isWide ? 1696 : 954;
+            tablet.height = isWide ? 954 : 1696;
+            wait(50);
+        }
+
+        function cleanup() {
+            if (tablet.width !== 954 || tablet.height !== 1696)
+                turnTablet(false);
+        }
+
         function loader() {
             return find(main, item => item.applicationID !== undefined);
         }
@@ -337,7 +348,7 @@ Item {
             check(main);
         }
 
-        function hours(turned) {
+        function hours() {
             const placed = (title, more) => Object.assign(
                 { top: 0.2, height: 0.1, column: 0, columns: 1 }, more, { entry: Object.assign(entry(title), { act: { do: "open_event", id: title } }) }
             );
@@ -353,13 +364,13 @@ Item {
             const bar = [[{ text: "Day", act: { do: "open_menu" }, taken: false }]];
             const action = { text: "New", icon: "new", act: { do: "new_event", day: null }, taken: false };
             say({
-                name: "hours" + turned, title: "A week", is_turned: turned, bar: bar, action: action,
+                name: "hours", title: "A week", bar: bar, action: action,
                 body: [{ kind: "hours", hours: [{ text: "07:00", at: 0 }, { text: "22:00", at: 1 }], days: days }]
             });
         }
 
         function test_a_week_has_its_hours_below_each_other() {
-            hours(false);
+            hours();
             const body = find(main, item => item.pageCount !== undefined);
             compare(body.pageCount, 1);
             compare(body.size, 1);
@@ -393,22 +404,32 @@ Item {
             verify(chip("Noon").mapToItem(body, 0, 0).y > chip("Task 39").mapToItem(body, 0, 0).y);
         }
 
-        function test_a_sheet_that_is_held_sideways() {
-            hours(true);
-            const chip = find(main, item => item.saysWhen !== undefined && item.entry.title === "Early");
+        function test_it_is_laid_out_anew_as_the_tablet_is_turned() {
+            hours();
+            const chip = () => find(main, item => item.saysWhen !== undefined && item.entry.title === "Early");
             const body = find(main, item => item.pageCount !== undefined);
+            const height = item => item.mapToItem(main, 0, item.height / 2).y;
+            const width = chip().width;
+            verify(height(textItem("Day")) > height(textItem("A week")) + 50);
+            turnTablet(true);
             verify(body.width > 1500 && body.height > 700);
             compare(body.pageCount, 1);
-            // Its left side is at the top of the tablet, and its top at the right.
-            const left = textItem("Day 0").mapToItem(main, 0, 0);
-            const right = textItem("Day 6").mapToItem(main, 0, 0);
-            fuzzyCompare(left.x, right.x, 1);
-            verify(left.y < right.y);
-            verify(textItem("A week").mapToItem(main, 0, 0).x > left.x);
-            mouseClick(chip);
+            verify(chip().width > 1.5 * width);
+            // The bar stands beside the title: there is little room above each other.
+            fuzzyCompare(height(textItem("Day")), height(textItem("A week")), 10);
+            mouseClick(chip());
             compare(lastSent().tapped.act, { do: "open_event", id: "Early" });
-            say({ name: "upright", title: "Upright", body: [row("One")] });
+            turnTablet(false);
             compare(body.width, main.width - 64);
+            compare(chip().width, width);
+            // What fits upright needs pages or a smaller size sideways, and is as it was afterwards.
+            say({ name: "t", title: "T", body: Array.from({ length: 14 }, (_, n) => row("Row " + n)) });
+            compare(body.size, 1);
+            turnTablet(true);
+            verify(body.size < 1 || body.pageCount > 1);
+            turnTablet(false);
+            compare(body.size, 1);
+            compare(body.pageCount, 1);
         }
 
         function test_what_is_said_on_a_later_page_leaves_it_there() {
@@ -620,6 +641,18 @@ Item {
                     body.turn(1);
                     wait(20);
                 }
+            });
+            // And as it is with the tablet turned.
+            turnTablet(true);
+            const names = [];
+            lines.forEach(line => {
+                const screen = JSON.parse(line);
+                if (names.includes(screen.name))
+                    return;
+                names.push(screen.name);
+                say(screen);
+                verify(screen.body.every(block => block.kind !== "hours") || body.pageCount === 1);
+                grabImage(main).save("pictures/wide-" + screen.name.split("/").join("-") + ".png");
             });
         }
     }

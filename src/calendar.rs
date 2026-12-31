@@ -108,7 +108,6 @@ impl Calendar {
         let mut screen = Screen {
             name: format!("{name}-{first}"),
             title,
-            is_turned: self.layout.is_turned(self.view),
             ..Screen::default()
         };
         if self.layout.is_grid(self.view) {
