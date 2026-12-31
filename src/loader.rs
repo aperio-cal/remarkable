@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::mpsc::channel;
 use std::sync::Arc;
 
+use serde::Serialize;
 use socket2::{Domain, SockAddr, Socket, Type};
 
 use crate::screen::{Screen, Sent};
@@ -27,6 +28,14 @@ const PART_LENGTH: usize = 64 * 1024;
 /// More than anybody types.
 const LONGEST: usize = 1024 * 1024;
 
+/// What the interface gets: a screen, and the folder of what draws it (`ui/Main.qml`).
+#[derive(Serialize)]
+struct Said<'a> {
+    #[serde(flatten)]
+    screen: &'a Screen,
+    ui: &'a str,
+}
+
 /// What the app waits for.
 enum Heard {
     Sent(Sent),
@@ -35,8 +44,9 @@ enum Heard {
     Over,
 }
 
-/// Run the app for the interface behind the socket at `path`, until that is gone.
-pub fn run(path: &Path, dir: &Path) -> anyhow::Result<()> {
+/// Run the app for the interface behind the socket at `path`, until that is gone. Its own
+/// interface is in the folder `ui`.
+pub fn run(path: &Path, dir: &Path, ui: &str) -> anyhow::Result<()> {
     let socket = Socket::new(Domain::UNIX, Type::SEQPACKET, None)?;
     socket.connect(&SockAddr::unix(path)?)?;
     let socket = Arc::new(socket);
@@ -77,7 +87,11 @@ pub fn run(path: &Path, dir: &Path) -> anyhow::Result<()> {
         if !is_new && shown.as_ref() == Some(&screen) {
             continue;
         }
-        say(&socket, &serde_json::to_string(&screen)?)?;
+        let said = Said {
+            screen: &screen,
+            ui,
+        };
+        say(&socket, &serde_json::to_string(&said)?)?;
         shown = Some(screen);
     }
     Ok(())
@@ -213,7 +227,8 @@ mod tests {
         listener.bind(&SockAddr::unix(&path).unwrap()).unwrap();
         listener.listen(1).unwrap();
         let data = dir.path().join("data");
-        let app = std::thread::spawn(move || run(&path, &data).map_err(|err| err.to_string()));
+        let app =
+            std::thread::spawn(move || run(&path, &data, "ui-1").map_err(|err| err.to_string()));
         let (socket, _) = listener.accept().unwrap();
         socket
             .set_read_timeout(Some(Duration::from_secs(60)))
@@ -229,6 +244,7 @@ mod tests {
         loader.tell(&hello);
         let screen = loader.screen();
         assert_eq!(screen["title"], "Where are you?");
+        assert_eq!(screen["ui"], "ui-1");
 
         // One that comes back sees it again.
         loader.tell(&hello);

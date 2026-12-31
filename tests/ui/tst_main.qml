@@ -15,6 +15,12 @@ Item {
         anchors.fill: parent
     }
 
+    Component {
+        id: launcher
+        Main {
+        }
+    }
+
     TestCase {
         name: "Main"
         when: windowShown
@@ -64,6 +70,19 @@ Item {
         function lastSent() {
             const sent = loader().sent;
             return sent[sent.length - 1].contents;
+        }
+
+        function test_the_app_names_the_folder_its_interface_is_in() {
+            const other = createTemporaryObject(launcher, tablet);
+            const link = find(other, item => item.applicationID !== undefined);
+            link.messageReceived(1, JSON.stringify({ name: "a", title: "Elsewhere", ui: "ui", body: [] }));
+            verify(find(other, item => item.text === "Elsewhere"));
+            // What is tapped there goes back the same way.
+            link.messageReceived(1, JSON.stringify({ name: "a", title: "Here", ui: "ui", action: { text: "Go", act: { do: "save" } }, body: [] }));
+            const count = link.sent.length;
+            wait(50);
+            mouseClick(find(other, item => item.text === "Go"));
+            compare(link.sent.length, count + 1);
         }
 
         function row(text) {

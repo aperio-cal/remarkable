@@ -2,7 +2,8 @@
 
 import QtQuick
 
-Item {
+// White, as this display keeps what stood there before.
+Rectangle {
     id: root
 
     property int page: 0
