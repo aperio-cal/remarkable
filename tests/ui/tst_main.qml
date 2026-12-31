@@ -216,6 +216,43 @@ Item {
             verify(seen.height < body.height);
         }
 
+        function test_the_bar_and_the_headings_lead_elsewhere() {
+            const show = view => ({ do: "show", view: view, day: null });
+            const tab = (text, act, icon) => ({ text: text, act: act, taken: text === "Day", icon: icon });
+            const bar = [tab("Previous", show("day"), "back"), tab("Day", show("day")), tab("Week", show("week"))];
+            const heading = { kind: "heading", text: "Monday", act: show("day") };
+            say({ name: "l", title: "L", bar: bar, body: [heading, { kind: "heading", text: "Tasks" }] });
+            const count = loader().sent.length;
+            mouseClick(textItem("Tasks"));
+            compare(loader().sent.length, count);
+            mouseClick(textItem("Week"));
+            compare(lastSent().tapped.act, show("week"));
+            mouseClick(textItem("Monday"));
+            compare(lastSent().tapped.act, show("day"));
+            // The arrow stands for its text.
+            verify(!textItem("Previous").visible);
+            mouseClick(textItem("Previous").parent);
+            compare(loader().sent.length, count + 3);
+        }
+
+        function test_a_heading_goes_with_what_it_names() {
+            const entry = n => ({ kind: "entry", from: "09:00", title: "Entry " + n, detail: "Work", is_off: false });
+            const heading = n => ({ kind: "heading", text: "Heading " + n });
+            const body = [];
+            for (let n = 0; n < 20; n++)
+                body.push(heading(n), entry(n));
+            say({ name: "m", title: "M", body: body });
+            const pages = find(main, item => item.pageCount !== undefined);
+            verify(pages.pageCount > 1);
+            const top = text => textItem(text).mapToItem(pages, 0, 0).y;
+            const isSeen = text => top(text) >= 0 && top(text) < find(pages, item => item.clip).height;
+            for (let page = 0; page < pages.pageCount; page++) {
+                for (let n = 0; n < 20; n++)
+                    compare(isSeen("Heading " + n), isSeen("Entry " + n));
+                pages.turn(1);
+            }
+        }
+
         function test_every_screen_of_the_app_is_drawn() {
             const lines = read(Qt.resolvedUrl("screens.jsonl")).split("\n").filter(line => line);
             verify(lines.length > 0);

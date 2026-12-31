@@ -15,7 +15,7 @@
   "home": {
     "title": "Aperio",
     "empty": "Nothing is set up here yet. If you already use Aperio on another device, join its sync.",
-    "holds": "{{calendars}} calendars, {{lists}} task lists",
+    "holds": "Calendars: {{calendars}}, task lists: {{lists}}",
     "zone": "Time zone: {{zone}}",
     "version": "Version {{version}}, core {{core}}",
     "open": "Menu"

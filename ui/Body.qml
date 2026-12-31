@@ -31,8 +31,11 @@ Item {
             if (row === null)
                 return;
             const begin = all[all.length - 1];
-            if (row.y > begin && row.y + row.height > begin + height)
-                all.push(row.y);
+            if (row.y > begin && row.y + row.height > begin + height) {
+                // What names it goes along to the next page.
+                const above = n > 0 && blocks[n - 1].kind === "heading" ? rows.itemAt(n - 1) : row;
+                all.push(above.y > begin ? above.y : row.y);
+            }
             while (row.y + row.height > all[all.length - 1] + height && height > 0)
                 all.push(all[all.length - 1] + height);
         }
@@ -89,7 +92,8 @@ Item {
                     readonly property var block: modelData
                     width: column.width
                     sourceComponent: ({
-                        text: text, field: field, choice: choice, switch: toggle, row: row, button: button
+                        text: text, heading: heading, entry: entry, field: field, choice: choice,
+                        switch: toggle, row: row, button: button
                     })[block.kind]
                 }
             }
@@ -103,6 +107,32 @@ Item {
             font.pixelSize: 34
             wrapMode: Text.Wrap
             bottomPadding: 28
+        }
+    }
+
+    Component {
+        id: heading
+        Item {
+            implicitHeight: named.height + 52
+
+            Text {
+                id: named
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: 12 }
+                text: parent.parent.block.text
+                font { pixelSize: 36; bold: true }
+                wrapMode: Text.Wrap
+            }
+            TapHandler {
+                enabled: !!parent.parent.block.act
+                onTapped: root.tapped(parent.parent.block.act)
+            }
+        }
+    }
+
+    Component {
+        id: entry
+        Entry {
+            entry: parent.block
         }
     }
 

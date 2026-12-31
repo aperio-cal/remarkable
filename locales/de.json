@@ -15,7 +15,7 @@
   "home": {
     "title": "Aperio",
     "empty": "Hier ist noch nichts eingerichtet. Wenn du Aperio schon auf einem anderen Gerät benutzt, tritt dem Abgleich bei.",
-    "holds": "{{calendars}} Kalender, {{lists}} Aufgabenlisten",
+    "holds": "Kalender: {{calendars}}, Aufgabenlisten: {{lists}}",
     "zone": "Zeitzone: {{zone}}",
     "version": "Version {{version}}, Kern {{core}}",
     "open": "Menü"
