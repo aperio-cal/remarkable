@@ -41,7 +41,9 @@ Then open AppLoad on the tablet, tap on "Reload" there, and on Aperio. What it k
 - `src/calendar.rs` puts the days the core lays out into words, `src/tasks.rs` the task list as
   the core groups it. `src/shelf.rs` is what both read a row with, and `src/sources.rs` lists the
   calendars and task lists.
-- `src/task_editor.rs` is the form of a task, and `src/pick.rs` how a day or a time is chosen.
+- `src/event_editor.rs` is the form of an appointment and `src/task_editor.rs` that of a task;
+  `src/editor.rs` says what both are to the app. `src/repeat.rs` holds the fields of a repetition,
+  and `src/pick.rs` how a day, a time or a time zone is chosen.
 - `src/errand.rs` goes over the network: it takes a while, and asks where the core has a question.
 - `ui/` draws that in QML, inside the tablet's own software. `src/loader.rs` is the way there.
 - `src/text.rs` draws the same in a terminal.

@@ -335,17 +335,20 @@ Item {
             const act = name => ({ do: "take_zone", zone: name });
             const option = (text, more) => Object.assign({ text: text, taken: false, act: act(text) }, more);
             const colours = [option("Red", { color: "#c0392b", taken: true }), option("Blue", { color: "#1f5fbf" })];
+            const days = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map(day => option(day, { taken: day !== "Di" }));
             say({ name: "q", title: "Q", body: [
                 { kind: "choice", label: "Colour", several: false, options: colours },
-                { kind: "choice", label: "Days", several: true, options: [option("Mo", { taken: true }), option("Tu")] }
+                { kind: "choice", label: "Days", several: true, options: days }
             ] });
             const top = text => textItem(text).mapToItem(main, 0, 0).y;
             compare(top("Red"), top("Blue"));
             verify(top("Mo") > top("Red"));
             verify(textItem("Red").font.bold);
-            verify(!textItem("Tu").font.bold);
-            mouseClick(textItem("Tu"));
-            compare(lastSent().tapped.act, act("Tu"));
+            // A whole week in one line, however many of its days are taken.
+            compare(top("Mo"), top("So"));
+            verify(!textItem("Mo").font.bold);
+            mouseClick(textItem("Di"));
+            compare(lastSent().tapped.act, act("Di"));
         }
 
         function test_a_long_text_has_lines() {

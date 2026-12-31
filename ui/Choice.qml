@@ -21,7 +21,8 @@ Column {
     }
     Flow {
         width: parent.width
-        spacing: 12
+        // The days of a week fit beside each other.
+        spacing: 4
 
         Repeater {
             model: root.block.options

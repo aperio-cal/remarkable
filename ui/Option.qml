@@ -13,7 +13,7 @@ Rectangle {
 
     signal tapped
 
-    implicitWidth: label.implicitWidth + label.anchors.leftMargin + mark.width + 28
+    implicitWidth: label.implicitWidth + label.anchors.leftMargin + mark.width + 20
     implicitHeight: Math.max(96, label.implicitHeight + 40)
     color: tap.pressed ? "#dddddd" : "white"
 
@@ -48,7 +48,8 @@ Rectangle {
         }
         text: root.text
         font.pixelSize: 34
-        font.bold: root.taken
+        // A box says enough, and stays as wide as it was.
+        font.bold: root.taken && root.isRound
         wrapMode: Text.Wrap
     }
     TapHandler {
