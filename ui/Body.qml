@@ -145,6 +145,7 @@ Item {
 
     // A page ends where the next one begins, so nothing of that one is seen here.
     Item {
+        id: seen
         width: parent.width
         height: Math.min(parent.height, ((root.begins[root.page + 1] ?? Infinity) - (root.begins[root.page] ?? 0)) * root.size)
         clip: true
@@ -176,6 +177,11 @@ Item {
                 }
             }
         }
+    }
+
+    // This display keeps what stood there before.
+    Rectangle {
+        anchors { left: parent.left; right: parent.right; top: seen.bottom; bottom: parent.bottom }
     }
 
     // It is drawn once, and not in every size that is tried.

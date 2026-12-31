@@ -30,7 +30,10 @@ fn main() -> anyhow::Result<()> {
 #[cfg(unix)]
 fn on_the_tablet(socket: &Path) -> anyhow::Result<()> {
     let home = std::env::home_dir().context("whose tablet is this?")?;
-    aperio_remarkable::loader::run(socket, &home.join(".local/share/aperio"))
+    // `cargo xtask bundle` writes down beside the program which interface is its own.
+    let ui = std::env::current_exe()?.with_file_name("ui");
+    let ui = std::fs::read_to_string(&ui).with_context(|| ui.display().to_string())?;
+    aperio_remarkable::loader::run(socket, &home.join(".local/share/aperio"), &ui)
 }
 
 #[cfg(not(unix))]

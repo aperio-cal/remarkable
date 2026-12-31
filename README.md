@@ -52,7 +52,8 @@ Then open AppLoad on the tablet, tap on "Reload" there, and on Aperio. What it k
   screen that is a little too long is drawn smaller, so that it stays on one page (`ui/Body.qml`).
 - `src/text.rs` draws the same in a terminal.
 - `locales/` holds what only this app says. All other texts come from the core.
-- `cargo xtask bundle` makes the folder for AppLoad.
+- `cargo xtask bundle` makes the folder for AppLoad. All of `ui/` but `Main.qml` gets a folder no
+  other version has, as the tablet keeps what it once read of an interface.
 - `tests/ui` draws and taps the interface in Qt. The pictures are an artifact of "CI".
 
 ## Check it
