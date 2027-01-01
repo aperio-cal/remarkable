@@ -1,7 +1,7 @@
 # Aperio for the reMarkable
 
 Aperio is a calendar, task and contact app. This repository is to become its app for the
-reMarkable Paper Pro Move. What Aperio does is decided in its core, which its apps for the
+tablets of reMarkable. What Aperio does is decided in its core, which its apps for the
 desktop and the phone are built on as well; it is here as the submodule `core/`.
 
 **This is a beginning.** The app asks for your time zone, joins the sync of your other devices,
@@ -10,6 +10,10 @@ or on a grid of hours, and the task list. Appointments and tasks can be written,
 deleted, and tasks ticked off. Accounts can be added and changed on the tablet as well, and where
 it syncs. Only those that sign in on a web page (Google, Microsoft, Webex, Dropbox) have to come
 from another device.
+
+It is made for and tried on the Paper Pro Move. For the Paper Pro, the Paper Pure and the
+reMarkable 1 and 2 it is built as well, and draws everything as large in the hand, but nobody has
+tried it there yet.
 
 - Website and guides: <https://aperiocal.app>
 - The core, its documentation and the issues of all of Aperio:
@@ -26,10 +30,11 @@ box, one that opens it. Enter alone shows what is new.
 cargo run -- --text some-folder en
 ```
 
-On the tablet it needs the developer mode and AppLoad, which
-[Vellum](https://github.com/vellum-dev/vellum) installs. The folder that AppLoad starts is the
-file of a release, and between two of them the artifact `aperio` of the workflow "CI". With the
-tablet on the USB cable:
+On the tablet it needs AppLoad, which [Vellum](https://github.com/vellum-dev/vellum) installs, and
+on the Paper models the developer mode. The folder that AppLoad starts is in a file of a release,
+and between two of them in an artifact of the workflow "CI": `aperio-paper` for the Paper Pro, the
+Paper Pro Move and the Paper Pure, `aperio-remarkable-1-2` for the two before them. The wrong one
+stays a white page. With the tablet on the USB cable:
 
 ```sh
 scp -O aperio.tar root@10.11.99.1:/tmp/
@@ -37,7 +42,9 @@ ssh root@10.11.99.1 tar -xf /tmp/aperio.tar -C xovi/exthome/appload
 ```
 
 Then open AppLoad on the tablet, tap on "Reload" there, and on Aperio. What it keeps is in
-`/home/root/.local/share/aperio`.
+`/home/root/.local/share/aperio`, the passwords of your accounts among it. The Paper models encrypt
+that by themselves. The reMarkable 1 and 2 probably do not, so Aperio asks there before it keeps the
+first one.
 
 ## How it is made
 
@@ -56,6 +63,8 @@ Then open AppLoad on the tablet, tap on "Reload" there, and on Aperio. What it k
 - `ui/` draws that in QML, inside the tablet's own software. `src/loader.rs` is the way there. The
   display there draws no layers: what needs one ends that software (`tests/interface.rs`). A
   screen that is a little too long is drawn smaller, so that it stays on one page (`ui/Body.qml`).
+- `src/device.rs` tells the tablets apart. All sizes in `ui/` are those of the Paper Pro Move; the
+  others have larger pixels, and `ui/Sheet.qml` draws all of it smaller there.
 - `src/text.rs` draws the same in a terminal.
 - `locales/` holds what only this app says. All other texts come from the core.
 - `cargo xtask bundle` makes the folder for AppLoad. All of `ui/` but `Main.qml` gets a folder no
@@ -75,7 +84,7 @@ cargo test --workspace
 ## Release it
 
 Raise `version` in `Cargo.toml` with a pull request, then push a tag of the same version, as
-`v0.1.0`. The workflow "Release" makes a draft with the file to install. Say there what is new, and
+`v0.1.0`. The workflow "Release" makes a draft with the files to install. Say there what is new, and
 publish it.
 
 ## The core and the adapters

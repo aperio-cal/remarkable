@@ -42,7 +42,7 @@ Rectangle {
     }
     Rectangle {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: 1
+        height: 2
         color: "#808080"
     }
     TapHandler {

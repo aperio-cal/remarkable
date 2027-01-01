@@ -6,6 +6,7 @@ mod device;
 use aperio_remarkable::screen::{Act, Screen};
 use chrono::Days;
 use device::{body, does, taken, titles, today, value, Device};
+use serde_json::{json, Value};
 
 /// The line of the calendar for `title`.
 fn line(screen: &Screen, title: &str) -> String {
@@ -235,4 +236,21 @@ fn whole_days_and_birthdays() {
     let there = (today + Days::new(1)).format("%-d. ").to_string();
     assert!(value(&screen, "Startdatum").contains(&there));
     assert_eq!(taken(&screen, ""), ["Termin"]);
+}
+
+/// Not every tablet shows colours.
+#[test]
+fn a_colour_of_its_own_is_named() {
+    let (device, day) = Device::new(today());
+    let mut device = device.after(|engine| {
+        let label = json!({ "name": "Wichtig", "hex": "#c0392b" });
+        engine.ask::<Value>("create_color_label", &label).unwrap();
+    });
+    assert!(!line(&day, "Konzert").contains("Farbe"));
+    device.press("Konzert (1/2)");
+    device.press("Farb-Label");
+    let screen = device.press("Wichtig");
+    assert_eq!(value(&screen, "Farb-Label"), "Wichtig");
+    let screen = save(&mut device, &[]);
+    assert!(line(&screen, "Konzert").ends_with("(1/2) (Familie · Farbe Wichtig)"));
 }

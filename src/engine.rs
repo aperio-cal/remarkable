@@ -15,7 +15,7 @@ use tokio::runtime::Runtime;
 
 use crate::{adapters, FileSecrets};
 
-/// The tablet has two cores.
+/// As many as the tablets with the fewest cores have.
 const WORKERS: usize = 2;
 /// How long the app may take to send what is new before it ends.
 const LEAVES_WITHIN: Duration = Duration::from_secs(5);

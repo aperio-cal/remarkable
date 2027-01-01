@@ -11,6 +11,11 @@
     "signedOut": "Diese Konten brauchen noch eine Anmeldung: {{names}}.",
     "byAccount": "Auf dem Tablet noch nicht möglich: {{names}}."
   },
+  "keepSecrets": {
+    "title": "Passwörter auf diesem Tablet speichern?",
+    "why": "Dieses Tablet verschlüsselt seinen Speicher vermutlich nicht. Wer es findet, könnte deine Zugangsdaten auslesen. Ohne sie kann Aperio deine Konten nicht abrufen.",
+    "yes": "Hier speichern"
+  },
   "home": {
     "title": "Aperio",
     "empty": "Hier ist noch nichts eingerichtet. Wenn du Aperio schon auf einem anderen Gerät benutzt, tritt dem Abgleich bei. Sonst füge in den Einstellungen unter „Konten“ eines hinzu.",
@@ -23,6 +28,7 @@
   },
   "back": "Zurück",
   "add": "Hinzufügen",
+  "color": "Farbe {{name}}",
   "calendar": {
     "today": "Heute",
     "cancelled": "abgesagt",

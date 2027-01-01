@@ -1,6 +1,7 @@
 name: Tablet
 
-# The folder AppLoad starts, as the artifact `aperio`: for "CI" and "Release".
+# The folder AppLoad starts, for "CI" and "Release": as the artifact `aperio-paper` for the Paper
+# Pro, the Paper Pro Move and the Paper Pure, and as `aperio-remarkable-1-2` for the two before.
 on:
   workflow_call:
 
@@ -8,47 +9,86 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # The program as the tablet runs it, built on a machine of its kind. The system there has
-  # glibc 2.39 (3.27); what is built on 22.04 asks for no newer one than 2.35.
+  # The program as each kind of tablet runs it. The system of the Paper models has glibc 2.39
+  # (3.27), and that of the others goes by the same numbers; what is built on 22.04 asks for no
+  # newer one than 2.35.
   tablet:
-    name: Build
-    runs-on: ubuntu-22.04-arm
+    name: Build (${{ matrix.for }})
+    runs-on: ${{ matrix.on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - for: paper
+            on: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+          # 32 bits. No machine of GitHub's runs that by itself, so it starts in an emulator.
+          - for: remarkable-1-2
+            on: ubuntu-22.04
+            target: armv7-unknown-linux-gnueabihf
+            gcc: arm-linux-gnueabihf
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+      CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER: arm-linux-gnueabihf-gcc
+      CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUNNER: qemu-arm-static -L /usr/arm-linux-gnueabihf
+      CC_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-gcc
+      AR_armv7_unknown_linux_gnueabihf: arm-linux-gnueabihf-ar
+      # The line above, for what is not started by cargo.
+      RUN: ${{ matrix.gcc && 'qemu-arm-static -L /usr/arm-linux-gnueabihf' || '' }}
+      PROGRAM: target/${{ matrix.target }}/release/aperio
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+          key: ${{ matrix.for }}
+
+      - name: What builds and starts 32 bits
+        if: matrix.gcc
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-${{ matrix.gcc }} libc6-dev-armhf-cross qemu-user-static
 
       - name: Build
         run: cargo build --release --locked
 
       - name: It starts here
         run: |
-          printf '1 berl\n2\n2\n' | target/release/aperio --text data de | tee said.txt
+          printf '1 berl\n2\n2\n' | $RUN $PROGRAM --text data de | tee said.txt
           grep -q "Zeitzone: Europe/Berlin" said.txt
-          echo 2 | target/release/aperio --text data de | grep -q "Zeitzone: Europe/Berlin"
+          echo 2 | $RUN $PROGRAM --text data de | grep -q "Zeitzone: Europe/Berlin"
+
+      # What speaks with the system itself. Everything else is tested with 64 bits.
+      - name: Its files and its way to the interface
+        if: matrix.gcc
+        run: cargo test --locked --lib -- secrets loader device
 
       - name: What it asks of the system
         run: |
-          ls -l target/release/aperio
-          objdump -p target/release/aperio | grep NEEDED
-          newest=$(objdump -T target/release/aperio | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
+          ls -l $PROGRAM
+          readelf -d $PROGRAM | grep NEEDED
+          newest=$(readelf -V $PROGRAM | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n 1)
           echo "newest glibc symbol: $newest"
-          [ "$(printf '%s\n' "$newest" GLIBC_2.39 | sort -V | tail -n 1)" = GLIBC_2.39 ]
+          [ "$(printf '%s\n' "$newest" GLIBC_2.35 | sort -V | tail -n 1)" = GLIBC_2.35 ]
 
       - name: The folder AppLoad starts
-        run: cargo xtask bundle target/release/aperio aperio
+        run: |
+          unset CARGO_BUILD_TARGET
+          cargo xtask bundle $PROGRAM aperio
 
       # In a tar file the program stays one that can be started.
       - run: tar -cf aperio.tar aperio
 
       - uses: actions/upload-artifact@v4
         with:
-          name: aperio
+          name: aperio-${{ matrix.for }}
           path: aperio.tar
           if-no-files-found: error

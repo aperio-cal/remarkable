@@ -84,6 +84,40 @@ fn an_account_is_added_changed_and_removed() {
     assert_eq!(device.tap(Act::Back).name, "settings");
 }
 
+/// Before the first password is kept where others could read it, and not after that.
+#[test]
+fn a_tablet_that_does_not_encrypt_asks_before_it_keeps_a_password() {
+    let add = |device: &mut Device, name: &str| {
+        device.tap(Act::OpenAccounts);
+        device.press("Konto hinzufügen");
+        let new = device.press("CalDAV (iCloud, Nextcloud, …)");
+        let typed = [
+            ("name", name),
+            (&*field(&new, "Server-Adresse"), "http://127.0.0.1:1/dav"),
+            (&*field(&new, "Benutzername"), "me"),
+            (&*field(&new, "Passwort"), "secret"),
+        ];
+        device.type_and_press(&typed, "Konto hinzufügen")
+    };
+    let mut device = Device::empty("reMarkable 2.0");
+    let asks = add(&mut device, "Mine");
+    assert_eq!(asks.title, "Passwörter auf diesem Tablet speichern?");
+    let form = device.press("Abbrechen");
+    assert_eq!(value(&form, "Anzeigename"), "Mine");
+    // Whoever said yes is not asked again where nothing was kept yet.
+    device.type_and_press(&[("name", "")], "Konto hinzufügen");
+    let refused = device.press("Hier speichern");
+    assert!(refused.notice.is_some());
+    let added = device.type_and_press(&[("name", "Mine")], "Konto hinzufügen");
+    assert_eq!(added.notice.as_deref(), Some("Mine hinzugefügt."));
+    device.press("Verstanden");
+    let second = add(&mut device, "Other");
+    assert_eq!(second.notice.as_deref(), Some("Other hinzugefügt."));
+
+    let added = add(&mut Device::empty("reMarkable Ferrari"), "Mine");
+    assert_eq!(added.notice.as_deref(), Some("Mine hinzugefügt."));
+}
+
 /// The built-in one has a name and nothing else.
 #[test]
 fn an_account_without_a_form_is_renamed() {

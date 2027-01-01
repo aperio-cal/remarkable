@@ -188,8 +188,14 @@ impl Sources {
         }
     }
 
-    /// All of them to switch on and off.
-    pub fn show(&self, engine: &Engine, words: &Words, screen: &mut Screen) -> Answer<()> {
+    /// All of them to switch on and off, each with its `color`.
+    pub fn show(
+        &self,
+        color: impl Fn(&Listed) -> Option<String>,
+        engine: &Engine,
+        words: &Words,
+        screen: &mut Screen,
+    ) -> Answer<()> {
         screen.heading(words.own("look.sources"), None);
         screen.text(words.own("look.sourcesWhy"));
         for section in self.sections(engine, words)? {
@@ -201,12 +207,17 @@ impl Sources {
                 .with("account", section.account)
                 .with("kind", kind);
             let options = section.sources.into_iter().map(|one| {
+                let mut all = self.of(section.kind).iter();
+                let color = all.find(|it| it.id == one.id).and_then(&color);
                 let act = Act::ShowSource {
                     kind: section.kind,
                     id: one.id,
                     shown: !one.is_shown,
                 };
-                Choice::new(one.text, one.is_shown, act)
+                Choice {
+                    color,
+                    ..Choice::new(one.text, one.is_shown, act)
+                }
             });
             screen.body.push(Block::Choice {
                 label: words.say(&label.into()),

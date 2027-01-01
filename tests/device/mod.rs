@@ -33,9 +33,23 @@ impl Device {
         (device, screen)
     }
 
+    /// One without anything on it whose system calls it `machine`.
+    pub fn empty(machine: &str) -> Self {
+        let mut device = Self::with(machine, tempfile::tempdir().unwrap());
+        device.tap(Act::TakeZone {
+            zone: "Europe/Berlin".into(),
+        });
+        device
+    }
+
     fn on(dir: tempfile::TempDir) -> Self {
+        Self::with("reMarkable Chiappa", dir)
+    }
+
+    fn with(machine: &str, dir: tempfile::TempDir) -> Self {
         let (told, news) = channel();
-        let mut app = App::new(dir.path().to_owned(), move |news| {
+        let machine = aperio_remarkable::device::Device::named(machine);
+        let mut app = App::on(machine, dir.path().to_owned(), move |news| {
             let _ = told.send(news);
         });
         app.take(Sent::Hello {
@@ -46,14 +60,21 @@ impl Device {
 
     /// The app is started anew, after these settings came from another device.
     pub fn again(self, settings: &[(&str, i32)]) -> Self {
+        self.after(|engine| {
+            for (set, to) in settings {
+                let change = json!({ "change": { "set": set, "to": to } });
+                engine.ask::<Value>("set_setting", &change).unwrap();
+            }
+        })
+    }
+
+    /// The app is started anew, after something came from another device.
+    pub fn after(self, came: impl FnOnce(&Engine)) -> Self {
         let Self { app, dir, .. } = self;
         app.leave();
         drop(app);
         let engine = Engine::open(dir.path(), Arc::new(sample::Deaf)).unwrap();
-        for (set, to) in settings {
-            let change = json!({ "change": { "set": set, "to": to } });
-            engine.ask::<Value>("set_setting", &change).unwrap();
-        }
+        came(&engine);
         drop(engine);
         Self::on(dir)
     }

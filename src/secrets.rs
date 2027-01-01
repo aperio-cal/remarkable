@@ -1,5 +1,7 @@
 //! The passwords and tokens. The tablet has no store for keys, so they lie in a file beside the
-//! database that only its owner reads; the partition both are on is encrypted by the tablet.
+//! database that only its owner reads. The Paper models encrypt the partition both are on; of the
+//! older ones that is not known, and there you are asked before the first one is kept
+//! ([`crate::device`]).
 
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
@@ -8,6 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use sync_engine::{SecretError, SecretSlot, SecretStore};
+
+/// Whether you said that they may lie here unencrypted.
+pub(crate) const MAY_KEEP: &str = "secrets-may-stay.json";
 
 /// By account, then by slot.
 type Kept = BTreeMap<String, BTreeMap<String, String>>;
@@ -24,6 +29,12 @@ impl FileSecrets {
             path: dir.join("secrets.json"),
             turn: Mutex::new(()),
         }
+    }
+
+    /// Whether nothing was kept yet.
+    pub fn is_empty(&self) -> bool {
+        let _turn = self.turn.lock().expect("secrets lock poisoned");
+        self.read().is_ok_and(|kept| kept.is_empty())
     }
 
     /// A file that cannot be read is an error: taken for an empty one, the next password would
