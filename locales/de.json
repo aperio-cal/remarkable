@@ -13,7 +13,7 @@
   },
   "home": {
     "title": "Aperio",
-    "empty": "Hier ist noch nichts eingerichtet. Wenn du Aperio schon auf einem anderen Gerät benutzt, tritt dem Abgleich bei.",
+    "empty": "Hier ist noch nichts eingerichtet. Wenn du Aperio schon auf einem anderen Gerät benutzt, tritt dem Abgleich bei. Sonst füge in den Einstellungen unter „Konten“ eines hinzu.",
     "holds": "Kalender: {{calendars}}, Aufgabenlisten: {{lists}}",
     "version": "Version {{version}}, Kern {{core}}",
     "open": "Menü"
@@ -39,6 +39,24 @@
     "wholeDay": "Beim ganzen Tag zeigt das Raster auf dem Tablet 07:00 bis 22:00. Alles andere steht darüber und darunter.",
     "here": "Nur dieses Tablet",
     "zone": "Zeitzone"
+  },
+  "accounts": {
+    "title": "Konten",
+    "byPage": "Die Anmeldung bei {{names}} läuft über eine Webseite, und die kann das Tablet nicht öffnen. Füge so ein Konto auf einem anderen Gerät hinzu. Mit verschlüsselter Synchronisierung kommt es von dort fertig angemeldet hierher.",
+    "missing": "Diesem Gerät fehlen die Zugangsdaten für dieses Konto. Gib sie hier ein.",
+    "missingPage": "Diesem Gerät fehlt die Anmeldung für dieses Konto. Sie läuft über eine Webseite, und die kann das Tablet nicht öffnen. Mit verschlüsselter Synchronisierung bekommt es die Anmeldung von einem anderen deiner Geräte."
+  },
+  "sync": {
+    "title": "Synchronisierung",
+    "encryption": "Ende-zu-Ende-Verschlüsselung",
+    "on": "aktiv",
+    "off": "aus",
+    "place": "{{name}} ({{kind}})",
+    "places": "Deine Geräte gleichen sich über Daten ab, die eines deiner Konten hält. Wähle hier, welches.",
+    "noPlace": "Keines deiner Konten kann die Daten halten, über die sich deine Geräte abgleichen. Füge bei den Konten eines für einen Speicherort hinzu, zum Beispiel WebDAV oder SFTP.",
+    "disconnecting": "Wird getrennt …",
+    "devicesRead": "Geräte werden gelesen …",
+    "credentialsHere": "Zugangsdaten bleiben auf diesem Gerät. Mit Verschlüsselung gehen sie geschützt an deine anderen Geräte."
   },
   "tasks": {
     "for": "für {{names}}"

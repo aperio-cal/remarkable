@@ -10,8 +10,10 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::accounts::OfAccounts;
 pub use crate::layout::Layout;
 pub use crate::settings::{Change, Setting};
+pub use crate::syncing::{OfSync, Part};
 
 /// Everything that is to be seen.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -298,10 +300,18 @@ pub enum Act {
     TakeZone { zone: String },
     /// Choose another one.
     ChangeZone,
+    /// The accounts.
+    OpenAccounts,
+    /// Something with one of them.
+    Accounts { of: OfAccounts },
+    /// How this tablet syncs.
+    OpenSyncing,
+    /// Something with that.
+    Syncing { of: OfSync },
     /// To the form that joins the sync.
     OpenJoin,
-    /// The dataset is at a place of this kind.
-    JoinKind { kind: String },
+    /// The open form is to be for an account, or a place, of this kind.
+    TakeKind { kind: String },
     /// The field of the open form holds this.
     Set { field: String, value: Value },
     /// The same, and it was chosen with that.

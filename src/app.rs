@@ -18,6 +18,7 @@ use chrono::{NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::accounts::Accounts;
 use crate::calendar::Calendar;
 use crate::editor::{Editor, Turned};
 use crate::engine::{taken, Answer, Engine};
@@ -26,10 +27,12 @@ use crate::event_editor::{self, Birthday, EventEditor};
 use crate::join::Join;
 use crate::kept;
 use crate::layout::{self, Layout};
+use crate::page::{Led, Page};
 use crate::pick::{self, CITY};
 use crate::screen::{Act, Back, Block, Icon, Screen, Sent, Tab, Typed, View};
 use crate::settings::{self, Setting};
 use crate::sources::Sources;
+use crate::syncing::{self, Syncing};
 use crate::task_editor::TaskEditor;
 use crate::tasks::{self, Tasks};
 use crate::words::{self, own, Words};
@@ -45,6 +48,8 @@ pub enum News {
     Told(HostEvent),
     /// What was sent off is answered.
     Came(Answer<Value>),
+    /// The same of what runs beside, by its number.
+    CameBeside(u64, Answer<Value>),
     /// What became of the tap on the box of this task.
     Pressed(String, Answer<Value>),
     /// What changed lately is to be read now.
@@ -87,6 +92,9 @@ pub struct App {
     is_fetching: bool,
     /// What is under way.
     errand: Option<Errand>,
+    /// What is read beside everything else, and its number: only the last one counts.
+    beside: Option<Errand>,
+    besides: u64,
     /// It asks before it does what was tapped, and does that with the answer.
     asking: Option<(Question, Act)>,
     /// What was answered to it so far.
@@ -114,6 +122,12 @@ pub(crate) enum Place {
     Look,
     /// What is set for all devices alike, and what of it was opened, the innermost last.
     Settings(Vec<Setting>),
+    Accounts {
+        page: Box<Accounts>,
+        /// The way back leads to where the tablet syncs: one for that was missing.
+        is_for_sync: bool,
+    },
+    Syncing(Box<Syncing>),
     Join(Box<Join>),
     /// It cannot start, for this reason.
     Failed(String),
@@ -127,20 +141,21 @@ impl Place {
             _ => None,
         }
     }
+
+    fn page(&mut self) -> Option<&mut dyn Page> {
+        match self {
+            Self::Accounts { page, .. } => Some(page.as_mut()),
+            Self::Syncing(page) => Some(page.as_mut()),
+            Self::Join(page) => Some(page.as_mut()),
+            _ => None,
+        }
+    }
 }
 
 /// What became of something done with a task (`host_core::task_actions::TaskDone`).
 #[derive(Deserialize)]
 struct TaskDone {
     said: Message,
-}
-
-/// How the sync stands, in words (`host_core::sync_actions::SyncPage`).
-#[derive(Deserialize)]
-struct SyncPage {
-    current: Option<String>,
-    state: Message,
-    through: Option<Message>,
 }
 
 impl App {
@@ -162,6 +177,8 @@ impl App {
             is_settling: false,
             is_fetching: false,
             errand: None,
+            beside: None,
+            besides: 0,
             asking: None,
             answers: Answers::new(),
             notice: None,
@@ -220,6 +237,12 @@ impl App {
                     self.go_on(errand.came(answer));
                 }
             }
+            News::CameBeside(number, answer) if number == self.besides => {
+                if let Some(errand) = self.beside.take() {
+                    self.go_on(errand.came(answer));
+                }
+            }
+            News::CameBeside(..) => {}
         }
     }
 
@@ -245,7 +268,7 @@ impl App {
 
     /// Whether something is under way that will be heard of.
     pub fn is_busy(&self) -> bool {
-        self.is_running() || !self.pressed.is_empty()
+        self.is_running() || self.beside.is_some() || !self.pressed.is_empty()
     }
 
     /// Whether everything else waits for what is under way.
@@ -268,20 +291,24 @@ impl App {
     }
 
     fn tapped(&mut self, act: Act, typed: &Typed) -> Answer<()> {
-        if let Place::Join(join) = &mut self.place {
-            join.take(typed);
+        if let Some(page) = self.place.page() {
+            page.take(typed);
         } else if let Some(editor) = self.place.editor() {
             editor.take(typed, &self.words);
         }
         // The display is slow: who taps twice meant the screen before, and would open it twice.
         let is_once = matches!(
             act,
-            Act::Choose { .. } | Act::OpenSetting { .. } | Act::TakeZone { .. }
+            Act::Choose { .. }
+                | Act::OpenSetting { .. }
+                | Act::TakeZone { .. }
+                | Act::Accounts { .. }
+                | Act::Syncing { .. }
         );
         if is_once && !self.screen().offers(&act) {
             return Ok(());
         }
-        if self.is_for_the_form(&act)? {
+        if self.is_for_the_form(&act)? || self.is_for_the_page(&act)? {
             return Ok(());
         }
         // A screen that is opened from another one is named after it. What becomes something else
@@ -396,9 +423,21 @@ impl App {
             (Act::Back, _, Place::Settings(open)) if !open.is_empty() => {
                 open.pop();
             }
-            (Act::Back, _, Place::Zone { .. }) | (Act::OpenSettings, ..) => {
+            (Act::Back, _, Place::Accounts { is_for_sync, .. }) if *is_for_sync => {
+                self.place = Place::Syncing(Box::new(Syncing::places()));
+            }
+            (Act::Back, _, Place::Zone { .. } | Place::Accounts { .. } | Place::Syncing(_))
+            | (Act::OpenSettings, ..) => {
                 self.place = Place::Settings(Vec::new());
             }
+            // Tapped twice.
+            (Act::OpenAccounts, _, Place::Accounts { .. }) => {}
+            (Act::OpenAccounts, _, place) => {
+                let is_for_sync = matches!(place, Place::Syncing(_));
+                let page = Box::default();
+                self.place = Place::Accounts { page, is_for_sync };
+            }
+            (Act::OpenSyncing, ..) => self.place = Place::Syncing(Box::default()),
             (Act::OpenSetting { setting }, _, Place::Settings(open)) => open.push(setting),
             (Act::Change { change }, Some(engine), Place::Settings(open)) => {
                 match settings::set(change, engine) {
@@ -425,24 +464,7 @@ impl App {
             (Act::OpenJoin, Some(engine), _) => {
                 self.place = Place::Join(Box::new(Join::open(engine, &self.words)?));
             }
-            (Act::JoinKind { kind }, Some(engine), Place::Join(join)) => {
-                join.take_kind(&kind, engine, &self.words)?;
-            }
-            (Act::Set { field, value }, _, Place::Join(join)) => join.set(&field, value),
-            (Act::Join, _, Place::Join(join)) => {
-                let errand = join.errand(&self.words);
-                self.run(errand);
-            }
-            (Act::SyncNow, ..) => {
-                let by_you = json!({ "trigger": "manual" });
-                let busy = self.words.text("dialogs.settings.sync.syncing");
-                let then = |app: &mut App, answer: Answer<Value>| {
-                    if let Err(failure) = answer {
-                        app.failed_to_write(&failure);
-                    }
-                };
-                self.run(Errand::new("sync_now", by_you, busy, then));
-            }
+            (Act::SyncNow, ..) => self.run(syncing::round(&self.words)),
             // From a screen that is not there any more.
             _ => {}
         }
@@ -508,6 +530,23 @@ impl App {
                 }
             }
             _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// The same for the page that is open.
+    fn is_for_the_page(&mut self, act: &Act) -> Answer<bool> {
+        let (Some(engine), Some(page)) = (&self.engine, self.place.page()) else {
+            return Ok(false);
+        };
+        if *act == Act::Back && page.is_changed() && !is_sure(&self.answers) {
+            self.asking = Some((Question::to_discard(), Act::Back));
+            return Ok(true);
+        }
+        match page.tapped(act, engine, &self.words)? {
+            Led::Past => return Ok(false),
+            Led::Done => {}
+            Led::Runs(errand) => self.run(*errand),
         }
         Ok(true)
     }
@@ -642,6 +681,15 @@ impl App {
     /// Send it off, or ask first what it wants to know.
     pub(crate) fn run(&mut self, errand: Errand) {
         let Some(engine) = &self.engine else { return };
+        if errand.is_beside {
+            self.besides += 1;
+            let (ear, number) = (self.ear.clone(), self.besides);
+            engine.send(errand.call, &errand.arguments(), move |answer| {
+                ear(News::CameBeside(number, answer));
+            });
+            self.beside = Some(errand);
+            return;
+        }
         if errand.question.is_none() {
             let ear = self.ear.clone();
             engine.send(errand.call, &errand.arguments(), move |answer| {
@@ -660,6 +708,7 @@ impl App {
     fn start(&mut self) {
         // The one before ran on another clock, and nothing may run beside as it changes.
         self.engine = None;
+        self.beside = None;
         let opened = zone::kept(&self.dir).and_then(|kept| {
             let Some(name) = kept else {
                 return Ok(None);
@@ -691,7 +740,15 @@ impl App {
     /// What is to be seen now.
     pub fn screen(&self) -> Screen {
         let or_why = |screen: Answer<Screen>| {
-            screen.unwrap_or_else(|failure| self.failed(&self.words.say(&read_failed(&failure))))
+            screen.unwrap_or_else(|failure| Screen {
+                title: self.words.own("home.title"),
+                back: self.back(),
+                ..self.failed(&self.words.say(&read_failed(&failure)))
+            })
+        };
+        let page = |page: &dyn Page| Screen {
+            back: self.back(),
+            ..or_why(self.page(page))
         };
         let mut screen = match &self.place {
             Place::Zone { query } => self.zones(query),
@@ -724,10 +781,9 @@ impl App {
                 back: self.back(),
                 ..or_why(self.settings(open))
             },
-            Place::Join(join) => Screen {
-                back: self.back(),
-                ..join.screen(&self.words)
-            },
+            Place::Accounts { page: accounts, .. } => page(accounts.as_ref()),
+            Place::Syncing(syncing) => page(syncing.as_ref()),
+            Place::Join(join) => page(join.as_ref()),
             Place::Failed(reason) => self.failed(reason),
         };
         if let Some(question) = self.asked() {
@@ -843,6 +899,13 @@ impl App {
         }
     }
 
+    fn page(&self, page: &dyn Page) -> Answer<Screen> {
+        match &self.engine {
+            Some(engine) => page.screen(engine, &self.words),
+            None => Ok(Screen::default()),
+        }
+    }
+
     fn home(&self) -> Answer<Screen> {
         let words = &self.words;
         let mut screen = Screen {
@@ -851,7 +914,7 @@ impl App {
             ..Screen::default()
         };
         if let Some(engine) = &self.engine {
-            let sync: SyncPage = engine.ask("sync_page", &json!({ "lang": words.language }))?;
+            let sync = syncing::place(engine, words)?;
             let is_fresh = engine.ask("is_fresh_instance", &json!({}))?;
             if is_fresh {
                 screen.text(words.own("home.empty"));
@@ -1060,7 +1123,7 @@ mod tests {
         let _alone = CLOCK.lock().unwrap_or_else(|err| err.into_inner());
         let [place, one, two] = [(); 3].map(|()| tempfile::tempdir().unwrap());
         let place = place.path().to_str().unwrap();
-        let folder = Act::JoinKind {
+        let folder = Act::TakeKind {
             kind: "local".into(),
         };
 

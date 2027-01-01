@@ -13,7 +13,7 @@
   },
   "home": {
     "title": "Aperio",
-    "empty": "Nothing is set up here yet. If you already use Aperio on another device, join its sync.",
+    "empty": "Nothing is set up here yet. If you already use Aperio on another device, join its sync. Otherwise add an account in the settings, under “Accounts”.",
     "holds": "Calendars: {{calendars}}, task lists: {{lists}}",
     "version": "Version {{version}}, core {{core}}",
     "open": "Menu"
@@ -39,6 +39,24 @@
     "wholeDay": "For the whole day, the grid on the tablet shows 07:00 to 22:00. Everything else is above and below it.",
     "here": "This tablet only",
     "zone": "Time zone"
+  },
+  "accounts": {
+    "title": "Accounts",
+    "byPage": "Signing in to {{names}} takes a web page, and the tablet cannot open one. Add such an account on another device. With encrypted sync it arrives here already signed in.",
+    "missing": "This device does not have the password or token of this account. Enter it here.",
+    "missingPage": "This device is not signed in to this account. That takes a web page, and the tablet cannot open one. With encrypted sync it gets the sign-in from another of your devices."
+  },
+  "sync": {
+    "title": "Sync",
+    "encryption": "End-to-end encryption",
+    "on": "on",
+    "off": "off",
+    "place": "{{name}} ({{kind}})",
+    "places": "Your devices sync through data that one of your accounts holds. Choose here which one.",
+    "noPlace": "None of your accounts can hold the data your devices sync through. Add one for a storage place under Accounts, for example WebDAV or SFTP.",
+    "disconnecting": "Disconnecting …",
+    "devicesRead": "Reading the devices …",
+    "credentialsHere": "Passwords and tokens stay on this device. With encryption they go to your other devices, protected."
   },
   "tasks": {
     "for": "for {{names}}"
