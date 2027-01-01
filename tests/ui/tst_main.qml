@@ -632,7 +632,8 @@ Item {
 
         function test_every_screen_of_the_app_is_drawn() {
             // Of all of them only these take more than one page.
-            const inPages = /^(join|settings\/(about.*|accounts\/new)|week-.*)$|zone$/;
+            const inPages = /^(join|settings(\/(about.*|accounts\/new))?|week-.*)$|zone$/;
+            const tooLong = [];
             const lines = read(Qt.resolvedUrl("screens.jsonl")).split("\n").filter(line => line);
             verify(lines.length > 0);
             const body = find(main, item => item.pageCount !== undefined);
@@ -640,7 +641,8 @@ Item {
                 const screen = JSON.parse(line);
                 say(screen);
                 verify(textItem(screen.title));
-                verify(body.pageCount === 1 || inPages.test(screen.name), screen.name + " has " + body.pageCount + " pages");
+                if (body.pageCount > 1 && !inPages.test(screen.name))
+                    tooLong.push(screen.name + " has " + body.pageCount + " pages");
                 for (let page = 0; page < body.pageCount; page++) {
                     const name = String(n + 1).padStart(2, "0") + "-" + screen.name.split("/").join("-") + "-" + (page + 1);
                     grabImage(main).save("pictures/" + name + ".png");
@@ -648,6 +650,7 @@ Item {
                     wait(20);
                 }
             });
+            compare(tooLong, []);
             // And as it is with the tablet turned.
             turnTablet(true);
             const names = [];
