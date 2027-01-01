@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "adapter-caldav"
-version = "0.3.2"
-source = "git+https://github.com/aperio-cal/caldav?tag=v0.3.2#091965146c696f77024f3fac738d4f0e02e414fe"
+version = "0.3.3"
+source = "git+https://github.com/aperio-cal/caldav?tag=v0.3.3#7ebec0e506bbe6fb15fc5b69b24d6c0004ef0d1e"
 dependencies = [
  "async-trait",
  "base64",
@@ -25,8 +25,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-caldav-plugin"
-version = "0.3.2"
-source = "git+https://github.com/aperio-cal/caldav?tag=v0.3.2#091965146c696f77024f3fac738d4f0e02e414fe"
+version = "0.3.3"
+source = "git+https://github.com/aperio-cal/caldav?tag=v0.3.3#7ebec0e506bbe6fb15fc5b69b24d6c0004ef0d1e"
 dependencies = [
  "adapter-caldav",
  "chrono",
@@ -92,8 +92,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-ews"
-version = "0.3.3"
-source = "git+https://github.com/aperio-cal/ews?tag=v0.3.3#5d81943ba2f0bfa073e6e80437edf3d08f5e9ca3"
+version = "0.3.4"
+source = "git+https://github.com/aperio-cal/ews?tag=v0.3.4#895bea0f992723592131a8c1ce41230524d9a514"
 dependencies = [
  "async-trait",
  "base64",
@@ -118,8 +118,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-ews-plugin"
-version = "0.3.3"
-source = "git+https://github.com/aperio-cal/ews?tag=v0.3.3#5d81943ba2f0bfa073e6e80437edf3d08f5e9ca3"
+version = "0.3.4"
+source = "git+https://github.com/aperio-cal/ews?tag=v0.3.4#895bea0f992723592131a8c1ce41230524d9a514"
 dependencies = [
  "adapter-ews",
  "chrono",
@@ -156,8 +156,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-google"
-version = "0.3.2"
-source = "git+https://github.com/aperio-cal/google?tag=v0.3.2#48be6b92993d3777959c0490885a1bbef13ed5c2"
+version = "0.3.3"
+source = "git+https://github.com/aperio-cal/google?tag=v0.3.3#234c1d8d4000eb633fab04d96dfd2473a459f005"
 dependencies = [
  "async-trait",
  "base64",
@@ -179,8 +179,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-google-plugin"
-version = "0.3.2"
-source = "git+https://github.com/aperio-cal/google?tag=v0.3.2#48be6b92993d3777959c0490885a1bbef13ed5c2"
+version = "0.3.3"
+source = "git+https://github.com/aperio-cal/google?tag=v0.3.3#234c1d8d4000eb633fab04d96dfd2473a459f005"
 dependencies = [
  "adapter-google",
  "base64",
@@ -238,8 +238,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-microsoft-graph"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/microsoft-graph?tag=v0.3.1#ab1a2dc74e194191c5aa687cb44f15132d4b7182"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/microsoft-graph?tag=v0.3.2#c82acc0e8dae254813ae9a02c9a15486d72cae25"
 dependencies = [
  "async-trait",
  "cal-core",
@@ -260,8 +260,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-microsoft-graph-plugin"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/microsoft-graph?tag=v0.3.1#ab1a2dc74e194191c5aa687cb44f15132d4b7182"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/microsoft-graph?tag=v0.3.2#c82acc0e8dae254813ae9a02c9a15486d72cae25"
 dependencies = [
  "adapter-microsoft-graph",
  "plugin-sdk",
