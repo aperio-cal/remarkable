@@ -47,6 +47,7 @@ impl Engine {
                 plugins,
                 logs: Arc::new(NoLog),
                 observer,
+                licences: include_str!(concat!(env!("OUT_DIR"), "/licences.json")),
             })
             .map_err(|err| anyhow!(err.message))?
         };
