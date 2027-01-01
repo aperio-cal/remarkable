@@ -116,12 +116,15 @@ impl Calendar {
             self.list(words, &mut screen);
         }
         let is_empty = |day: &WindowDay| day.rows.is_empty() && day.tasks.is_empty();
-        if self.window.days.iter().all(is_empty) {
-            let text = words.text(match (is_fetching, self.view) {
-                (true, _) => "views.loading",
-                (false, View::Day) => "views.day.empty",
-                (false, View::Week) => "views.week.empty",
-            });
+        let is_empty = self.window.days.iter().all(is_empty);
+        let text = match (&self.window.unread, self.view) {
+            _ if is_fetching => is_empty.then(|| words.text("views.loading")),
+            // What was never read may hold something all the same.
+            (Some(unread), _) => Some(words.say(unread)),
+            (None, View::Day) => is_empty.then(|| words.text("views.day.empty")),
+            (None, View::Week) => is_empty.then(|| words.text("views.week.empty")),
+        };
+        if let Some(text) = text {
             screen.body.insert(0, Block::Text { text });
         }
         screen
