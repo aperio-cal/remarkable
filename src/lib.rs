@@ -1,4 +1,4 @@
-//! Aperio on the reMarkable Paper Pro Move: what lies between the core and the tablet.
+//! Aperio on a tablet of reMarkable: what lies between the core and the tablet.
 //!
 //! Everything Aperio decides is in the core (`core/`). This crate opens it and hands over what only
 //! the tablet has: where the database is, where passwords are kept, which adapters are there.
@@ -7,6 +7,7 @@ mod accounts;
 mod adapters;
 mod app;
 mod calendar;
+pub mod device;
 mod editor;
 pub mod engine;
 mod errand;

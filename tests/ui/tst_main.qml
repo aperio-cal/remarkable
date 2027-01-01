@@ -25,15 +25,28 @@ Item {
         name: "Main"
         when: windowShown
 
+        // Each size there is, and how large the app has it drawn there (`src/device.rs`).
+        readonly property var tablets: [
+            { name: "move", across: 954, down: 1696, scale: 1 },
+            { name: "10", across: 1404, down: 1872, scale: 226 / 267 },
+            { name: "pro", across: 1620, down: 2160, scale: 229 / 267 }
+        ]
+        property var held: tablets[0]
+
         function turnTablet(isWide) {
-            tablet.width = isWide ? 1696 : 954;
-            tablet.height = isWide ? 954 : 1696;
+            tablet.width = isWide ? held.down : held.across;
+            tablet.height = isWide ? held.across : held.down;
             wait(50);
         }
 
+        function take(tablet) {
+            held = tablet;
+            turnTablet(false);
+        }
+
         function cleanup() {
-            if (tablet.width !== 954 || tablet.height !== 1696)
-                turnTablet(false);
+            if (held !== tablets[0] || tablet.width !== 954 || tablet.height !== 1696)
+                take(tablets[0]);
         }
 
         function loader() {
@@ -56,7 +69,7 @@ Item {
         }
 
         function say(screen) {
-            const whole = JSON.stringify(screen);
+            const whole = JSON.stringify(Object.assign({ scale: held.scale }, screen));
             const half = Math.floor(whole.length / 2);
             loader().messageReceived(2, whole.slice(0, half));
             loader().messageReceived(1, whole.slice(half));
@@ -630,8 +643,49 @@ Item {
             compare(body().page, 0);
         }
 
-        function test_every_screen_of_the_app_is_drawn() {
-            // Of all of them only these take more than one page.
+        function test_a_larger_tablet_has_the_same_size_in_the_hand() {
+            const button = { kind: "button", text: "Do it", act: { do: "change_zone" } };
+            const screen = { name: "large", title: "Large", body: [row("One"), button] };
+            const high = () => {
+                const line = textItem("One");
+                return line.mapToItem(tablet, 0, line.height).y - line.mapToItem(tablet, 0, 0).y;
+            };
+            say(screen);
+            const onTheMove = high();
+            for (const one of tablets.slice(1)) {
+                take(one);
+                say(screen);
+                fuzzyCompare(high(), onTheMove * one.scale, 1);
+                // All of it is used, and a tap meets what it is on.
+                const leaf = find(main, item => item.keyboard !== undefined);
+                fuzzyCompare(leaf.width * one.scale, one.across, 1);
+                fuzzyCompare(leaf.height * one.scale, one.down, 1);
+                mouseClick(textItem("Do it"));
+                compare(lastSent().tapped.act, { do: "change_zone" });
+            }
+        }
+
+        function test_the_keyboard_lies_over_nothing_that_is_needed() {
+            const leaf = find(main, item => item.keyboard !== undefined);
+            const rows = Array.from({ length: 60 }, (_, n) => row("Line " + n));
+            say({ name: "keyboard", title: "Keyboard", body: rows });
+            const pages = find(main, item => item.least !== undefined && item.most !== undefined);
+            const before = pages.y;
+            leaf.keyboard = 500;
+            wait(50);
+            compare(pages.y, before - 500);
+            leaf.keyboard = 0;
+            wait(50);
+            compare(pages.y, before);
+        }
+
+        function test_every_screen_of_the_app_is_drawn_data() {
+            return tablets.map(one => Object.assign({ tag: one.name }, one));
+        }
+
+        function test_every_screen_of_the_app_is_drawn(one) {
+            take(tablets.find(it => it.name === one.name));
+            // Of all of them only these take more than one page, and none more on a larger tablet.
             const inPages = /^(join|settings(\/(about.*|accounts\/new))?|week-.*)$|zone$/;
             const tooLong = [];
             const lines = read(Qt.resolvedUrl("screens.jsonl")).split("\n").filter(line => line);
@@ -645,7 +699,7 @@ Item {
                     tooLong.push(screen.name + " has " + body.pageCount + " pages");
                 for (let page = 0; page < body.pageCount; page++) {
                     const name = String(n + 1).padStart(2, "0") + "-" + screen.name.split("/").join("-") + "-" + (page + 1);
-                    grabImage(main).save("pictures/" + name + ".png");
+                    grabImage(main).save("pictures/" + one.name + "-" + name + ".png");
                     body.turn(1);
                     wait(20);
                 }
@@ -661,7 +715,7 @@ Item {
                 names.push(screen.name);
                 say(screen);
                 verify(screen.body.every(block => block.kind !== "hours") || body.pageCount === 1);
-                grabImage(main).save("pictures/wide-" + screen.name.split("/").join("-") + ".png");
+                grabImage(main).save("pictures/" + one.name + "-wide-" + screen.name.split("/").join("-") + ".png");
             });
         }
     }

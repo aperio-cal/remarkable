@@ -16,7 +16,7 @@ use crate::engine::{Answer, Engine};
 use crate::pick::Around;
 use crate::screen::{Act, Choice, Entry, Screen};
 use crate::sources::{Listed, Sources};
-use crate::words::Words;
+use crate::words::{own, Words};
 
 /// How long the sections of lists that were never read may keep a screen waiting. They go on
 /// being fetched, and the next look has them.
@@ -103,9 +103,22 @@ impl Shelf {
         screen.choice(String::new(), std::iter::once(none).chain(labels));
     }
 
-    pub fn color(&self, own: &ColorSources) -> Option<String> {
-        let ShownColor { hex, .. } = shown_color(own, &self.labels);
-        hex
+    fn color(&self, of: &ColorSources) -> Option<String> {
+        shown_color(of, &self.labels).hex
+    }
+
+    /// The colour to draw something in, and what it is called where it is its own: not every
+    /// tablet shows colours.
+    pub fn painted(&self, of: &ColorSources, words: &Words) -> (Option<String>, Option<String>) {
+        let ShownColor { hex, label_name } = shown_color(of, &self.labels);
+        let said = label_name.map(|name| words.say(&own("color").with("name", name).into()));
+        (hex, said)
+    }
+
+    /// All calendars and lists to switch on and off.
+    pub fn show_sources(&self, engine: &Engine, words: &Words, screen: &mut Screen) -> Answer<()> {
+        let color = |one: &Listed| self.color(&inside(Some(one)));
+        self.sources.show(color, engine, words, screen)
     }
 
     /// A row of `task`, without its times and what else there is to say of it.
@@ -115,7 +128,7 @@ impl Shelf {
             let is_in = |one: &&Section| Some(&one.id) == task.section_id.as_ref();
             sections.iter().find(is_in)
         });
-        let own = ColorSources {
+        let colors = ColorSources {
             label: task.color_label.clone(),
             section: section.and_then(|one| self.section_color(one)),
             ..inside(list)
@@ -134,11 +147,13 @@ impl Shelf {
         let does = |offer, act| offers.contains(&offer).then_some(act);
         let priority = priority_i18n_key(task.priority, self.settings.priority_scale);
         let mut detail: Vec<_> = priority.map(|name| words.text(name)).into_iter().collect();
+        let (color, its_name) = self.painted(&colors, words);
+        detail.extend(its_name);
         detail.extend(words.waits(task.pending));
         Entry {
             title: task.title.clone(),
             detail,
-            color: self.color(&own),
+            color,
             state: Some(state),
             act: does(TaskOffer::Edit, Act::OpenTask { task: id() }),
             press: does(TaskOffer::Toggle, Act::Press { task: id() }),

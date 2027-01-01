@@ -20,9 +20,10 @@ use serde_json::{json, Value};
 
 use crate::accounts::Accounts;
 use crate::calendar::Calendar;
+use crate::device::Device;
 use crate::editor::{Editor, Turned};
 use crate::engine::{taken, Answer, Engine};
-use crate::errand::{is_sure, Come, Errand, Question, Step};
+use crate::errand::{is_sure, may_keep_secrets, Come, Errand, Question, Step};
 use crate::event_editor::{self, Birthday, EventEditor};
 use crate::join::Join;
 use crate::kept;
@@ -30,8 +31,9 @@ use crate::layout::{self, Layout};
 use crate::page::{Led, Page};
 use crate::pick::{self, CITY};
 use crate::screen::{Act, Back, Block, Icon, Screen, Sent, Tab, Typed, View};
+use crate::secrets::FileSecrets;
 use crate::settings::{self, Setting};
-use crate::sources::Sources;
+use crate::shelf::Shelf;
 use crate::syncing::{self, Syncing};
 use crate::task_editor::TaskEditor;
 use crate::tasks::{self, Tasks};
@@ -68,6 +70,7 @@ impl HostObserver for Listener {
 }
 
 pub struct App {
+    device: Device,
     dir: PathBuf,
     ear: Ear,
     pub(crate) words: Words,
@@ -161,7 +164,13 @@ struct TaskDone {
 impl App {
     /// What it keeps is in `dir`. Nothing is opened before the interface is there.
     pub fn new(dir: PathBuf, ear: impl Fn(News) + Send + Sync + 'static) -> Self {
+        Self::on(Device::here(), dir, ear)
+    }
+
+    /// As it is on this `device`.
+    pub fn on(device: Device, dir: PathBuf, ear: impl Fn(News) + Send + Sync + 'static) -> Self {
         Self {
+            device,
             group_by: kept::read(&dir, tasks::FILE),
             layout: kept::read(&dir, layout::FILE),
             dir,
@@ -546,7 +555,15 @@ impl App {
         match page.tapped(act, engine, &self.words)? {
             Led::Past => return Ok(false),
             Led::Done => {}
-            Led::Runs(errand) => self.run(*errand),
+            Led::Runs(errand) => {
+                let is_open = !self.device.encrypts && errand.brings_secrets();
+                let is_first = || FileSecrets::in_dir(&self.dir).is_empty();
+                if is_open && !may_keep_secrets(&self.answers) && is_first() {
+                    self.asking = Some((Question::to_keep_secrets(), act.clone()));
+                } else {
+                    self.run(*errand);
+                }
+            }
         }
         Ok(true)
     }
@@ -887,7 +904,7 @@ impl App {
         };
         self.layout.show(words, &mut screen);
         if let Some(engine) = &self.engine {
-            Sources::read(engine, words)?.show(engine, words, &mut screen)?;
+            Shelf::read(engine, words)?.show_sources(engine, words, &mut screen)?;
         }
         Ok(screen)
     }

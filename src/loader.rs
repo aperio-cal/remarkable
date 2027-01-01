@@ -12,6 +12,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use socket2::{Domain, SockAddr, Socket, Type};
 
+use crate::device::Device;
 use crate::screen::{Screen, Sent};
 use crate::{App, News};
 
@@ -28,12 +29,14 @@ const PART_LENGTH: usize = 64 * 1024;
 /// More than anybody types.
 const LONGEST: usize = 1024 * 1024;
 
-/// What the interface gets: a screen, and the folder of what draws it (`ui/Main.qml`).
+/// What the interface gets: a screen, the folder of what draws it (`ui/Main.qml`), and how large
+/// (`ui/Sheet.qml`).
 #[derive(Serialize)]
 struct Said<'a> {
     #[serde(flatten)]
     screen: &'a Screen,
     ui: &'a str,
+    scale: f64,
 }
 
 /// What the app waits for.
@@ -66,6 +69,7 @@ pub fn run(path: &Path, dir: &Path, ui: &str) -> anyhow::Result<()> {
         // Nobody listens any more once the app ends.
         let _ = told.send(Heard::News(news));
     });
+    let scale = Device::here().scale();
     let mut shown: Option<Screen> = None;
     while let Ok(first) = heard.recv() {
         let mut is_new = false;
@@ -90,6 +94,7 @@ pub fn run(path: &Path, dir: &Path, ui: &str) -> anyhow::Result<()> {
         let said = Said {
             screen: &screen,
             ui,
+            scale,
         };
         say(&socket, &serde_json::to_string(&said)?)?;
         shown = Some(screen);

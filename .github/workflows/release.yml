@@ -1,7 +1,7 @@
 name: Release
 
-# A tag `v*` makes a draft of a release, with the file to install. Somebody reads it, says what is
-# new, and publishes it.
+# A tag `v*` makes a draft of a release, with a file to install for each kind of tablet. Somebody
+# reads it, says what is new, and publishes it.
 on:
   push:
     tags: ['v*']
@@ -30,13 +30,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
-        with:
-          name: aperio
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          file="Aperio-${GITHUB_REF_NAME#v}-remarkable.tar"
-          mv aperio.tar "$file"
-          gh release create "$GITHUB_REF_NAME" "$file" --draft --verify-tag \
+          for kind in paper remarkable-1-2; do
+            mv "aperio-$kind/aperio.tar" "Aperio-${GITHUB_REF_NAME#v}-$kind.tar"
+          done
+          gh release create "$GITHUB_REF_NAME" Aperio-*.tar --draft --verify-tag \
             --title "Aperio for the reMarkable $GITHUB_REF_NAME"

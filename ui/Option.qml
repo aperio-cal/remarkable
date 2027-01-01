@@ -38,6 +38,7 @@ Rectangle {
         height: 40
         radius: 4
         color: visible ? root.swatch : "white"
+        border { width: 1; color: "#606060" }
         visible: root.swatch !== ""
     }
     Words {

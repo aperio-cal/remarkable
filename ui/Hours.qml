@@ -125,7 +125,7 @@ Item {
                     isWide: !root.isNarrow
                     // Where it stands says it too.
                     saysWhen: isWide || height > 110
-                    saysMore: root.block.days.length === 1
+                    saysEnd: root.block.days.length === 1
                 }
             }
             Repeater {
@@ -151,8 +151,8 @@ Item {
         property var entry
         property bool isWide
         property bool saysWhen: true
-        // Until when, and where.
-        property bool saysMore: false
+        // Until when.
+        property bool saysEnd: false
 
         radius: 4
         color: press.pressed ? "#dddddd" : "white"
@@ -163,6 +163,8 @@ Item {
             anchors { left: parent.left; top: parent.top; bottom: parent.bottom; margins: 1 }
             width: 8
             color: chip.entry.color ?? "white"
+            // A pale one is seen as well.
+            border { width: chip.entry.color ? 1 : 0; color: "#606060" }
         }
         Mark {
             id: mark
@@ -174,13 +176,14 @@ Item {
         }
         Words {
             id: title
-            readonly property string when: [chip.entry.from, chip.saysMore ? chip.entry.to : ""].filter(it => it).join("–")
+            readonly property string when: [chip.entry.from, chip.saysEnd ? chip.entry.to : ""].filter(it => it).join("–")
             anchors {
                 fill: parent
                 leftMargin: mark.visible ? 40 : 14; rightMargin: 2
             }
             text: [chip.saysWhen ? when : "", chip.entry.title].filter(it => it).join(" ")
-                + (chip.saysMore ? chip.entry.detail : []).map(it => " · " + it).join("")
+                // The calendar among it: its colour alone does not tell everybody.
+                + (chip.isWide ? chip.entry.detail : []).map(it => " · " + it).join("")
             // One line has room in the lowest of them.
             font {
                 pixelSize: Math.max(12, Math.min(root.block.days.length === 1 ? 24 : 21, chip.height * 0.75))

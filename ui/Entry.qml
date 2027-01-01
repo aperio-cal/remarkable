@@ -38,6 +38,8 @@ Item {
         width: 10
         radius: 3
         color: root.entry.color ?? "black"
+        // A pale one is seen as well.
+        border { width: 1; color: "#606060" }
     }
     Mark {
         id: mark

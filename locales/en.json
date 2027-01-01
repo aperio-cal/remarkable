@@ -11,6 +11,11 @@
     "signedOut": "These accounts still need to be signed in to: {{names}}.",
     "byAccount": "Not possible on the tablet yet: {{names}}."
   },
+  "keepSecrets": {
+    "title": "Store passwords on this tablet?",
+    "why": "This tablet probably does not encrypt its storage. Whoever finds it could read your passwords. Without them Aperio cannot reach your accounts.",
+    "yes": "Store them here"
+  },
   "home": {
     "title": "Aperio",
     "empty": "Nothing is set up here yet. If you already use Aperio on another device, join its sync. Otherwise add an account in the settings, under “Accounts”.",
@@ -23,6 +28,7 @@
   },
   "back": "Back",
   "add": "Add",
+  "color": "color {{name}}",
   "calendar": {
     "today": "Today",
     "cancelled": "cancelled",

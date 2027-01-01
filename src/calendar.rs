@@ -214,18 +214,20 @@ impl Calendar {
         if event.cancelled {
             detail.push(words.own("calendar.cancelled"));
         }
-        detail.extend(words.waits(event.pending));
-        let own = ColorSources {
+        let colors = ColorSources {
             label: event.color_label.clone(),
             native: event.color_hex.clone(),
             ..inside(calendar)
         };
+        let (color, its_name) = self.shelf.painted(&colors, words);
+        detail.extend(its_name);
+        detail.extend(words.waits(event.pending));
         Entry {
             from: Some(from),
             to,
             title,
             detail,
-            color: self.shelf.color(&own),
+            color,
             act: self.opens(row),
             is_off: event.cancelled,
             ..Entry::default()

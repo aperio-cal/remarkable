@@ -9,9 +9,11 @@ use serde_json::{json, Value};
 use crate::app::App;
 use crate::engine::{taken, Answer};
 use crate::screen::{Act, Screen};
-use crate::words::Words;
+use crate::words::{own, Words};
 
 type Through = fn(&mut App, Answer<Value>);
+
+const KEEP_SECRETS: &str = "keep_secrets";
 
 pub(crate) struct Errand {
     pub call: &'static str,
@@ -85,6 +87,18 @@ impl Errand {
             is_beside: false,
             question: None,
         }
+    }
+
+    /// Whether a password comes here with it, or what an account of another device is used with.
+    pub fn brings_secrets(&self) -> bool {
+        matches!(
+            self.call,
+            "choose_sync_place"
+                | "save_account"
+                | "set_account_secret"
+                | "enable_sync_encryption"
+                | "adopt_remote_encryption"
+        )
     }
 
     /// Something that is only read, and that nobody has to wait for.
@@ -182,6 +196,22 @@ impl Question {
         serde_json::from_value(json!(question)).expect("the core's questions are read so")
     }
 
+    /// Whether passwords may be kept on a tablet that does not encrypt them.
+    pub fn to_keep_secrets() -> Self {
+        let said = |name: &str| own(&format!("keepSecrets.{name}")).into();
+        Self {
+            id: KEEP_SECRETS.to_owned(),
+            title: said("title"),
+            text: said("why"),
+            choices: vec![Choice {
+                id: "yes".to_owned(),
+                label: said("yes"),
+            }],
+            leave: None,
+            left: None,
+        }
+    }
+
     /// Whether what was typed may go.
     pub fn to_discard() -> Self {
         Self::of(&cal_core::question::Sure::to_discard())
@@ -215,6 +245,11 @@ impl Question {
         screen.button(leave, answer(None));
         screen
     }
+}
+
+/// Whether somebody said that passwords may be kept here.
+pub(crate) fn may_keep_secrets(answers: &Answers) -> bool {
+    answers.contains_key(KEEP_SECRETS)
 }
 
 /// Whether somebody is sure that what was typed may go.
