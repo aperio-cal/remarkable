@@ -632,7 +632,7 @@ Item {
 
         function test_every_screen_of_the_app_is_drawn() {
             // Of all of them only these take more than one page.
-            const inPages = /^(join|week-.*)$|zone$/;
+            const inPages = /^(join|settings\/(about.*|accounts\/new)|week-.*)$|zone$/;
             const lines = read(Qt.resolvedUrl("screens.jsonl")).split("\n").filter(line => line);
             verify(lines.length > 0);
             const body = find(main, item => item.pageCount !== undefined);
