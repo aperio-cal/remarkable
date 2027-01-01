@@ -154,3 +154,25 @@ fn the_time_zone_leads_back_to_where_one_was() {
     assert_eq!(device.tap(Act::Back).name, "home");
     assert_eq!(device.tap(Act::Back).name, tasks);
 }
+
+/// The libraries the app is built from are there, each with its licence.
+#[test]
+fn the_licences_are_there() {
+    let (mut device, _) = Device::new(TODAY);
+    device.tap(Act::OpenSettings);
+    let about = device.press("Über Aperio");
+    assert_eq!(about.name, "settings/about");
+    let of = |it: &Block| match it {
+        Block::Line { label, act, .. } if label.starts_with("serde_json ") => act.clone(),
+        _ => None,
+    };
+    let serde = about.body.iter().find_map(of).expect("serde_json is one");
+    let licence = device.tap(serde);
+    assert!(licence.title.contains("serde_json"), "{}", licence.title);
+    let has = |words: &str| {
+        let has = |it: &Block| matches!(it, Block::Text { text } if text.contains(words));
+        licence.body.iter().any(has)
+    };
+    assert!(has("MIT") && has("Permission is hereby granted"));
+    assert_eq!(device.tap(Act::Back).name, "settings/about");
+}

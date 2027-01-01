@@ -44,12 +44,21 @@ pub enum Setting {
     List {
         id: String,
     },
+    /// Nothing to be set: what Aperio is and is built from.
+    About,
+    /// The licence of one library, by its place in their list.
+    Library {
+        at: usize,
+    },
 }
 
 impl Setting {
     /// It holds one value, and is done once that is chosen.
     pub fn is_one_value(&self) -> bool {
-        !matches!(self, Self::Lists | Self::List { .. })
+        !matches!(
+            self,
+            Self::Lists | Self::List { .. } | Self::About | Self::Library { .. }
+        )
     }
 
     fn name(&self) -> &'static str {
@@ -63,6 +72,8 @@ impl Setting {
             Self::Checkoff => "checkoff",
             Self::Lists => "lists",
             Self::List { .. } => "list",
+            Self::About => "about",
+            Self::Library { .. } => "library",
         }
     }
 
@@ -77,6 +88,7 @@ impl Setting {
             Self::DayEnd => "dialogs.settings.calendars.dayWindow.endLabel",
             Self::Checkoff => "dialogs.tasks.checkoffMode.heading",
             Self::Lists | Self::List { .. } => "dialogs.tasks.perList.heading",
+            Self::About | Self::Library { .. } => "dialogs.settings.tabs.about",
         }
     }
 }
@@ -156,6 +168,8 @@ pub(crate) fn screen(open: &[Setting], engine: &Engine, words: &Words) -> Answer
                 one_list(id, &settings, words, &mut screen);
             }
         }
+        Some(Setting::About) => about(engine, words, &mut screen)?,
+        Some(Setting::Library { at }) => library(*at, engine, words, &mut screen)?,
         Some(edge @ (Setting::DayStart | Setting::DayEnd)) => {
             half_hours(edge, &settings, &mut screen);
         }
@@ -232,6 +246,68 @@ fn all(settings: &Settings, words: &Words, screen: &mut Screen) {
     screen.heading(words.own("settings.here"), None);
     let zone = words.clock.name().to_owned();
     screen.line(words.own("settings.zone"), zone, Some(Act::ChangeZone));
+
+    let setting = Setting::About;
+    let label = words.text(setting.label());
+    screen.line(label, String::new(), Some(Act::OpenSetting { setting }));
+}
+
+/// `aperio_host::calls::about::About`.
+#[derive(Deserialize)]
+struct About {
+    core: String,
+    libraries: Vec<Library>,
+}
+
+/// `cal_core::licences::LibraryRow`.
+#[derive(Deserialize)]
+struct Library {
+    title: String,
+    licence: String,
+    source: Option<String>,
+}
+
+const ABOUT: &str = "dialogs.settings.about";
+
+fn about(engine: &Engine, words: &Words, screen: &mut Screen) -> Answer<()> {
+    let text = |name: &str| words.text(&format!("{ABOUT}.{name}"));
+    let about: About = engine.ask("about", &json!({}))?;
+    let version = key(format!("{ABOUT}.version"))
+        .with("version", env!("CARGO_PKG_VERSION"))
+        .with("core", about.core);
+    screen.text(words.say(&version.into()));
+    screen.text(text("licence"));
+    // No browser here that could open them.
+    screen.line(text("website"), "aperiocal.app".into(), None);
+    screen.line(text("sourceCode"), "github.com/aperio-cal".into(), None);
+    screen.heading(text("libraries"), None);
+    screen.text(text("librariesHint"));
+    for (at, library) in about.libraries.into_iter().enumerate() {
+        let setting = Setting::Library { at };
+        screen.line(
+            library.title,
+            library.licence,
+            Some(Act::OpenSetting { setting }),
+        );
+    }
+    Ok(())
+}
+
+fn library(at: usize, engine: &Engine, words: &Words, screen: &mut Screen) -> Answer<()> {
+    let about: About = engine.ask("about", &json!({}))?;
+    let licence: Option<String> = engine.ask("library_licence", &json!({ "at": at }))?;
+    let Some((library, licence)) = about.libraries.into_iter().nth(at).zip(licence) else {
+        return Ok(());
+    };
+    let of = key(format!("{ABOUT}.licenceOf")).with("title", library.title);
+    screen.title = words.say(&of.into());
+    screen.text(library.licence);
+    screen.text(library.source.unwrap_or_default());
+    // Each by itself, so that a page ends between two of them.
+    for paragraph in licence.split("\n\n") {
+        screen.text(paragraph.trim().to_owned());
+    }
+    Ok(())
 }
 
 /// What there is to choose from for `setting`.
@@ -291,7 +367,12 @@ fn options(setting: &Setting, settings: &Settings, words: &Words) -> Vec<Choice>
             };
             modes.map(option).into()
         }
-        Setting::DayStart | Setting::DayEnd | Setting::Lists | Setting::List { .. } => Vec::new(),
+        Setting::DayStart
+        | Setting::DayEnd
+        | Setting::Lists
+        | Setting::List { .. }
+        | Setting::About
+        | Setting::Library { .. } => Vec::new(),
     }
 }
 
