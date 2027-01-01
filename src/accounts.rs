@@ -503,6 +503,9 @@ fn renamed(app: &mut App, answer: Answer<Value>) {
         if let Accounts::Form(opened) = page.as_mut() {
             if !opened.secret.is_empty() {
                 opened.began.0.clone_from(&opened.name);
+                if let Some(account) = &mut opened.account {
+                    account.display_name.clone_from(&opened.name);
+                }
                 let enter = opened.enter(&app.words);
                 return app.run(enter);
             }

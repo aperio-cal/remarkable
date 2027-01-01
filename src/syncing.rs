@@ -73,6 +73,8 @@ pub(crate) struct Syncing {
     /// Who takes part, once it was read where the dataset is.
     devices: Option<Devices>,
     is_reading: bool,
+    /// What the others call this device.
+    device_name: String,
 }
 
 // The fields, by their ids.
@@ -273,7 +275,7 @@ impl Syncing {
                 let gone = json!({ "device": { "id": id, "name": name } });
                 let busy = key(format!("{TEXTS}.deviceForgetting")).with("name", name.as_str());
                 let busy = words.say(&busy.into());
-                Errand::new("forget_sync_device", gone, busy, named).asks()
+                Errand::new("forget_sync_device", gone, busy, taken_off).asks()
             }
             OfSync::Decide { ids, here } => {
                 let choice = if *here { "keep_local" } else { "take_remote" };
@@ -288,6 +290,13 @@ impl Syncing {
 impl Page for Syncing {
     fn take(&mut self, typed: &Typed) {
         self.typed.extend(typed.clone());
+    }
+
+    fn is_changed(&self) -> bool {
+        self.typed.iter().any(|(id, text)| match id.as_str() {
+            DEVICE => text.trim() != self.device_name.trim(),
+            _ => !text.is_empty(),
+        })
     }
 
     fn tapped(&mut self, act: &Act, engine: &Engine, words: &Words) -> Answer<Led> {
@@ -305,7 +314,8 @@ impl Page for Syncing {
                 return Ok(Led::Done);
             }
             let name: Option<String> = engine.ask("sync_device_name", &json!({}))?;
-            self.typed.insert(DEVICE.into(), name.unwrap_or_default());
+            self.device_name = name.unwrap_or_default();
+            self.typed.insert(DEVICE.into(), self.device_name.clone());
         }
         Ok(Led::Runs(Box::new(self.errand(of, engine, words)?)))
     }
@@ -580,17 +590,37 @@ fn done(app: &mut App, answer: Answer<Value>) {
 }
 
 fn chosen_place(app: &mut App, answer: Answer<Value>) {
-    let asks = became(app, answer).is_some_and(|it| it.asks_passphrase);
-    if let Some(page) = page(app) {
-        page.is_locked = asks;
+    let became = became(app, answer);
+    let (Some(it), Some(page)) = (became, page(app)) else {
+        return;
+    };
+    // Anything else, such as a network that is not there, has nothing to do with the passphrase.
+    if it.asks_passphrase || it.stands != "nothing" {
+        page.is_locked = it.asks_passphrase;
         page.typed.remove(OPENS);
     }
 }
 
-/// The list has another name in it, or one less.
 fn named(app: &mut App, answer: Answer<Value>) {
-    became(app, answer);
-    if let Some(again) = page(app).map(Syncing::read_devices) {
+    if became(app, answer).is_some_and(|it| it.stands != "nothing") {
+        if let Some(page) = page(app) {
+            page.device_name = page.typed(DEVICE).to_owned();
+        }
+        read_again(app);
+    }
+}
+
+fn taken_off(app: &mut App, answer: Answer<Value>) {
+    if became(app, answer).is_some_and(|it| it.stands != "nothing") {
+        read_again(app);
+    }
+}
+
+/// The list has another name in it, or one less.
+fn read_again(app: &mut App) {
+    if let Some(page) = page(app) {
+        page.devices = None;
+        let again = page.read_devices();
         app.run(again);
     }
 }

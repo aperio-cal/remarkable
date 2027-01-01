@@ -430,6 +430,8 @@ impl App {
             | (Act::OpenSettings, ..) => {
                 self.place = Place::Settings(Vec::new());
             }
+            // Tapped twice.
+            (Act::OpenAccounts, _, Place::Accounts { .. }) => {}
             (Act::OpenAccounts, _, place) => {
                 let is_for_sync = matches!(place, Place::Syncing(_));
                 let page = Box::default();
@@ -740,6 +742,7 @@ impl App {
         let or_why = |screen: Answer<Screen>| {
             screen.unwrap_or_else(|failure| Screen {
                 title: self.words.own("home.title"),
+                back: self.back(),
                 ..self.failed(&self.words.say(&read_failed(&failure)))
             })
         };

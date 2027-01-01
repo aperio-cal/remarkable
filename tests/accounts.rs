@@ -266,7 +266,19 @@ fn a_place_that_is_locked_asks_for_its_passphrase() {
         value(&wrong, "Passphrase des Datensatzes auf diesem Ziel"),
         ""
     );
-    one.type_and_press(&[("opens", "sesame")], "Über Local synchronisieren");
+    // While the place cannot be reached, what was typed stays.
+    let away = folder.path().with_extension("away");
+    std::fs::rename(folder.path(), &away).unwrap();
+    std::fs::write(folder.path(), "").unwrap();
+    let missing = one.type_and_press(&[("opens", "sesame")], "Über Local synchronisieren");
+    assert_eq!(
+        value(&missing, "Passphrase des Datensatzes auf diesem Ziel"),
+        "sesame",
+        "{missing:?}"
+    );
+    std::fs::remove_file(folder.path()).unwrap();
+    std::fs::rename(&away, folder.path()).unwrap();
+    one.press("Über Local synchronisieren");
     let places = one.press("Verbinden");
     assert!(!places.has_field("opens"), "{places:?}");
     let said = "Dieses Gerät synchronisiert jetzt über das Konto Local.";
@@ -346,6 +358,8 @@ fn the_way_back_leads_where_one_was() {
     device.tap(Act::OpenSyncing);
     device.press("Synchronisationsziel");
     assert_eq!(device.press("Konten").name, "settings/accounts");
+    // The display is slow, and it was tapped twice.
+    device.tap(Act::OpenAccounts);
     assert_eq!(device.tap(Act::Back).name, "settings/sync/places");
     assert_eq!(device.tap(Act::Back).name, "settings/sync");
 
@@ -365,6 +379,10 @@ fn the_devices_are_read_beside() {
     join(&mut device, folder.path().to_str().unwrap(), "");
     let sync = device.tap(Act::OpenSyncing);
     let open = does(&sync, "Geräte").unwrap();
+    device.tap(open.clone());
+    let asks = device.type_and_tap(&[("device_name", "Mein")], Act::Back);
+    assert_eq!(asks.title, "Änderungen verwerfen?");
+    device.press("Verwerfen");
     let devices = device.touch(open.clone());
     assert!(says(&devices, "Geräte werden gelesen …"));
     assert_eq!(device.touch(Act::Back).name, "settings/sync");
@@ -372,4 +390,5 @@ fn the_devices_are_read_beside() {
     let devices = device.type_and_press(&[("device_name", "Mein Tablet")], "Gerätenamen speichern");
     assert!(says(&devices, "# Mein Tablet"), "{devices:?}");
     assert!(!says(&devices, "Geräte werden gelesen …"));
+    assert_eq!(device.tap(Act::Back).name, "settings/sync");
 }
