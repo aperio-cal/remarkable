@@ -25,18 +25,13 @@ pub fn run(
         let _ = told.send(news);
     });
     let mut typed = Typed::new();
-    let mut name = String::new();
-    let mut show = |app: &mut App, typed: &mut Typed| {
+    let mut show = |app: &mut App, typed: &Typed| {
         // A line goes on until all it did is through.
         while app.is_busy() {
             app.hear(news.recv().expect("the app has the other end"));
         }
         news.try_iter().for_each(|news| app.hear(news));
         let mut screen = app.screen();
-        if screen.name != name {
-            typed.clear();
-            name.clone_from(&screen.name);
-        }
         for block in &mut screen.body {
             if let Block::Field { id, value, .. } = block {
                 if let Some(typed) = typed.get(id) {
@@ -51,7 +46,7 @@ pub fn run(
     app.take(Sent::Hello {
         language: language.to_owned(),
     });
-    let mut screen = show(&mut app, &mut typed)?;
+    let mut screen = show(&mut app, &typed)?;
     for line in input.lines() {
         match said(&screen, &line?) {
             Said::Typed(field, text) => {
@@ -60,12 +55,13 @@ pub fn run(
             }
             Said::Tapped(field, act) => {
                 typed.extend(field);
-                let typed = typed.clone();
+                // The app has it now, and what it puts there since holds.
+                let typed = std::mem::take(&mut typed);
                 app.take(Sent::Tapped { act, typed });
             }
             Said::Nothing => {}
         }
-        screen = show(&mut app, &mut typed)?;
+        screen = show(&mut app, &typed)?;
     }
     app.leave();
     Ok(())

@@ -138,6 +138,12 @@ Item {
             // The app made something else of it.
             say({ name: "c", title: "C", body: [Object.assign({}, field, { value: "Berlin" })] });
             compare(input().text, "Berlin");
+            // What was typed into a field that is gone is gone with it.
+            mouseClick(input());
+            keyClick("x");
+            say({ name: "c", title: "C", body: [row("Three")] });
+            mouseClick(textItem("Three"));
+            compare(lastSent().tapped.typed, {});
             // Another screen begins anew.
             say({ name: "d", title: "D", body: [field] });
             compare(input().text, "");

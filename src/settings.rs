@@ -200,8 +200,13 @@ fn all(settings: &Settings, words: &Words, screen: &mut Screen) {
         });
     };
 
-    screen.text(words.own("settings.everywhere"));
+    let accounts = words.own("accounts.title");
+    screen.line(accounts, String::new(), Some(Act::OpenAccounts));
+    let sync = words.own("sync.title");
+    screen.line(sync, String::new(), Some(Act::OpenSyncing));
+
     screen.heading(words.text("dialogs.settings.tabs.general"), None);
+    screen.text(words.own("settings.everywhere"));
     line(Setting::Language, screen);
     line(Setting::WeekStart, screen);
     line(Setting::TimeStep, screen);

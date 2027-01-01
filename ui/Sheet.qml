@@ -36,11 +36,14 @@ Item {
             const kept = Object.keys(root.pages).filter(name => (screen.name + "/").startsWith(name + "/"));
             root.pages = kept.reduce((pages, name) => Object.assign(pages, { [name]: root.pages[name] }), {});
         } else {
-            // What the app put into a field since holds, and not what was typed there before.
-            const held = root.screen.body.reduce((held, block) => Object.assign(held, { [block.id]: block.value }), {});
-            for (const block of screen.body)
-                if (block.kind === "field" && held[block.id] !== block.value)
-                    delete root.typed[block.id];
+            // What the app put into a field since holds, and not what was typed there before. What
+            // was typed into one that is gone is gone with it.
+            const fields = body => body.reduce((held, block) => block.kind === "field" ? Object.assign(held, { [block.id]: block.value }) : held, {});
+            const held = fields(root.screen.body);
+            const now = fields(screen.body);
+            for (const id of Object.keys(root.typed))
+                if (!(id in now) || held[id] !== now[id])
+                    delete root.typed[id];
         }
         root.screen = screen;
         body.show(screen.body, isAnother ? (root.pages[screen.name] ?? 0) : undefined);

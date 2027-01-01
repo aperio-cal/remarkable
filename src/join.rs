@@ -3,12 +3,13 @@
 
 use cal_core::message::{words as spoken, Message};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::app::App;
 use crate::engine::{taken, Answer, Engine};
 use crate::errand::Errand;
 use crate::form::Form;
+use crate::page::{Led, Page};
 use crate::screen::{Act, Block, Choice, Input, Screen, Typed};
 use crate::words::{own, Words};
 
@@ -20,6 +21,8 @@ pub(crate) struct Join {
     /// The kind of place the form is for.
     kind: String,
     form: Form,
+    /// What it held as it was opened.
+    began: Map<String, Value>,
     device_name: String,
     passphrase: String,
 }
@@ -58,6 +61,7 @@ impl Join {
             places: engine.ask("new_sync_places", &lang)?,
             kind: String::new(),
             form: Form::default(),
+            began: Map::new(),
             device_name: DEVICE.to_owned(),
             passphrase: String::new(),
         };
@@ -68,32 +72,18 @@ impl Join {
     }
 
     /// The form of another kind of place. What was typed into the other is gone.
-    pub fn take_kind(&mut self, kind: &str, engine: &Engine, words: &Words) -> Answer<()> {
+    fn take_kind(&mut self, kind: &str, engine: &Engine, words: &Words) -> Answer<()> {
+        if kind == self.kind {
+            return Ok(());
+        }
         let form = json!({ "opens": "new", "adapter_kind": kind });
-        let asked = json!({ "form": form, "lang": words.language });
-        self.form = engine
-            .ask::<Option<Form>>("account_form", &asked)?
-            .unwrap_or_default();
+        self.form = Form::open(&form, engine, words)?.unwrap_or_default();
+        self.began = self.form.values();
         self.kind = kind.to_owned();
         Ok(())
     }
 
-    /// Keep what was typed.
-    pub fn take(&mut self, typed: &Typed) {
-        if let Some(name) = typed.get("device_name") {
-            self.device_name.clone_from(name);
-        }
-        if let Some(passphrase) = typed.get("passphrase") {
-            self.passphrase.clone_from(passphrase);
-        }
-        self.form.take(typed);
-    }
-
-    pub fn set(&mut self, field: &str, value: Value) {
-        self.form.set(field, value);
-    }
-
-    pub fn errand(&self, words: &Words) -> Errand {
+    fn errand(&self, words: &Words) -> Errand {
         let place = json!({
             "at": "new",
             "adapter_kind": self.kind,
@@ -106,8 +96,35 @@ impl Join {
         let busy = words.text("dialogs.settings.sync.adapterConnecting");
         Errand::new("choose_sync_place", chosen, busy, joined).asks()
     }
+}
 
-    pub fn screen(&self, words: &Words) -> Screen {
+impl Page for Join {
+    fn take(&mut self, typed: &Typed) {
+        if let Some(name) = typed.get("device_name") {
+            self.device_name.clone_from(name);
+        }
+        if let Some(passphrase) = typed.get("passphrase") {
+            self.passphrase.clone_from(passphrase);
+        }
+        self.form.take(typed);
+    }
+
+    fn is_changed(&self) -> bool {
+        let is_named = self.device_name != DEVICE;
+        is_named || !self.passphrase.is_empty() || self.form.values() != self.began
+    }
+
+    fn tapped(&mut self, act: &Act, engine: &Engine, words: &Words) -> Answer<Led> {
+        match act {
+            Act::TakeKind { kind } => self.take_kind(kind, engine, words)?,
+            Act::Set { field, value } => self.form.set(field, value.clone()),
+            Act::Join => return Ok(Led::Runs(Box::new(self.errand(words)))),
+            _ => return Ok(Led::Past),
+        }
+        Ok(Led::Done)
+    }
+
+    fn screen(&self, _: &Engine, words: &Words) -> Answer<Screen> {
         let text = |name: &str| words.text(&format!("dialogs.settings.sync.{name}"));
         let mut screen = Screen {
             name: "join".into(),
@@ -116,7 +133,7 @@ impl Join {
         };
         screen.text(words.own("join.why"));
         let kinds = self.places.kinds.iter().map(|kind| {
-            let act = Act::JoinKind {
+            let act = Act::TakeKind {
                 kind: kind.adapter_kind.clone(),
             };
             Choice::new(kind.name.clone(), kind.adapter_kind == self.kind, act)
@@ -147,7 +164,7 @@ impl Join {
             button: None,
         });
         screen.button(text("targetConnect"), Act::Join);
-        screen
+        Ok(screen)
     }
 }
 

@@ -21,6 +21,8 @@ pub(crate) struct Errand {
     /// What to do with its answer.
     through: Through,
     asks: Option<Asks>,
+    /// Everything else goes on meanwhile.
+    pub is_beside: bool,
     /// What it wants to know now. Without a question it runs.
     pub question: Option<Question>,
 }
@@ -80,7 +82,16 @@ impl Errand {
             busy,
             through,
             asks: None,
+            is_beside: false,
             question: None,
+        }
+    }
+
+    /// Something that is only read, and that nobody has to wait for.
+    pub fn beside(self) -> Self {
+        Self {
+            is_beside: true,
+            ..self
         }
     }
 
