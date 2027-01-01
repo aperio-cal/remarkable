@@ -104,8 +104,11 @@ fn a_tablet_that_does_not_encrypt_asks_before_it_keeps_a_password() {
     assert_eq!(asks.title, "Passwörter auf diesem Tablet speichern?");
     let form = device.press("Abbrechen");
     assert_eq!(value(&form, "Anzeigename"), "Mine");
-    device.press("Konto hinzufügen");
-    let added = device.press("Hier speichern");
+    // Whoever said yes is not asked again where nothing was kept yet.
+    device.type_and_press(&[("name", "")], "Konto hinzufügen");
+    let refused = device.press("Hier speichern");
+    assert!(refused.notice.is_some());
+    let added = device.type_and_press(&[("name", "Mine")], "Konto hinzufügen");
     assert_eq!(added.notice.as_deref(), Some("Mine hinzugefügt."));
     device.press("Verstanden");
     let second = add(&mut device, "Other");

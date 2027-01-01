@@ -68,6 +68,23 @@ Item {
             return find(main, item => item.text === text && item.font !== undefined);
         }
 
+        // Each rectangle thinner than a pixel of the display, which draws none of some of them.
+        function thinLines() {
+            const thin = [];
+            find(main, item => {
+                const isFilled = item.border !== undefined && item.radius !== undefined && item.color.a > 0;
+                if (isFilled && item.visible && item.width > 0 && item.height > 0) {
+                    const [from, right, below] = [[0, 0], [1, 0], [0, 1]].map(at => item.mapToItem(main, at[0], at[1]));
+                    const wide = item.width * Math.hypot(right.x - from.x, right.y - from.y);
+                    const high = item.height * Math.hypot(below.x - from.x, below.y - from.y);
+                    if (Math.min(wide, high) < 0.999)
+                        thin.push(wide.toFixed(2) + " by " + high.toFixed(2));
+                }
+                return false;
+            });
+            return thin;
+        }
+
         function say(screen) {
             const whole = JSON.stringify(Object.assign({ scale: held.scale }, screen));
             const half = Math.floor(whole.length / 2);
@@ -695,6 +712,7 @@ Item {
                 const screen = JSON.parse(line);
                 say(screen);
                 verify(textItem(screen.title));
+                compare(thinLines(), [], screen.name);
                 if (body.pageCount > 1 && !inPages.test(screen.name))
                     tooLong.push(screen.name + " has " + body.pageCount + " pages");
                 for (let page = 0; page < body.pageCount; page++) {

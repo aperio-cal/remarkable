@@ -11,6 +11,9 @@ use std::sync::Mutex;
 
 use sync_engine::{SecretError, SecretSlot, SecretStore};
 
+/// Whether you said that they may lie here unencrypted.
+pub(crate) const MAY_KEEP: &str = "secrets-may-stay.json";
+
 /// By account, then by slot.
 type Kept = BTreeMap<String, BTreeMap<String, String>>;
 

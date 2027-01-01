@@ -39,7 +39,7 @@ Item {
         radius: 3
         color: root.entry.color ?? "black"
         // A pale one is seen as well.
-        border { width: 1; color: "#606060" }
+        border { width: 2; color: "#606060" }
     }
     Mark {
         id: mark
@@ -90,7 +90,7 @@ Item {
     }
     Rectangle {
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        height: 1
+        height: 2
         color: "#808080"
     }
 }

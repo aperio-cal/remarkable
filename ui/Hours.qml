@@ -69,7 +69,7 @@ Item {
                 required property var modelData
                 y: modelData.at * grid.height
                 width: grid.width
-                height: 1
+                height: 2
                 color: "#a0a0a0"
 
                 Words {
@@ -94,7 +94,7 @@ Item {
             height: root.height - y
 
             Rectangle {
-                width: 1
+                width: 2
                 height: parent.height
                 color: "#a0a0a0"
             }

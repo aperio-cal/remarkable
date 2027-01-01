@@ -31,7 +31,7 @@ use crate::layout::{self, Layout};
 use crate::page::{Led, Page};
 use crate::pick::{self, CITY};
 use crate::screen::{Act, Back, Block, Icon, Screen, Sent, Tab, Typed, View};
-use crate::secrets::FileSecrets;
+use crate::secrets::{self, FileSecrets};
 use crate::settings::{self, Setting};
 use crate::shelf::Shelf;
 use crate::syncing::{self, Syncing};
@@ -557,8 +557,14 @@ impl App {
             Led::Done => {}
             Led::Runs(errand) => {
                 let is_open = !self.device.encrypts && errand.brings_secrets();
-                let is_first = || FileSecrets::in_dir(&self.dir).is_empty();
-                if is_open && !may_keep_secrets(&self.answers) && is_first() {
+                let may_keep = may_keep_secrets(&self.answers);
+                // Said once it holds, also where nothing came of what it was said for.
+                if is_open && may_keep {
+                    kept::keep(&self.dir, secrets::MAY_KEEP, &true);
+                }
+                let is_known: bool = kept::read(&self.dir, secrets::MAY_KEEP);
+                let is_first = || !is_known && FileSecrets::in_dir(&self.dir).is_empty();
+                if is_open && !may_keep && is_first() {
                     self.asking = Some((Question::to_keep_secrets(), act.clone()));
                 } else {
                     self.run(*errand);
