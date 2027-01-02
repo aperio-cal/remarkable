@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use crate::calendar::minute;
 use crate::engine::{Answer, Engine};
 use crate::layout::is_whole_day;
-use crate::screen::{Act, Block, Cell, Choice, Screen};
+use crate::screen::{Act, Block, Cell, Choice, OfCheckIn, Screen};
 use crate::sources::Sources;
 use crate::words::Words;
 
@@ -204,6 +204,9 @@ fn all(settings: &Settings, words: &Words, screen: &mut Screen) {
     screen.line(accounts, String::new(), Some(Act::OpenAccounts));
     let sync = words.own("sync.title");
     screen.line(sync, String::new(), Some(Act::OpenSyncing));
+    let of = OfCheckIn::Points { day: None };
+    let check_in = words.text("dialogs.settings.dayMarkers.heading");
+    screen.line(check_in, String::new(), Some(Act::CheckIn { of }));
 
     screen.heading(words.text("dialogs.settings.tabs.general"), None);
     screen.text(words.own("settings.everywhere"));

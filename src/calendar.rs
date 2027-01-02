@@ -2,14 +2,16 @@
 
 use cal_core::calendar_week::calendar_week;
 use cal_core::calendar_window::{CalendarWindow, DayRow, InOrder, TaskRow, WindowDay};
-use cal_core::message::{key, Slot};
+use cal_core::message::{key, Message, Slot};
 use cal_core::row_offers::{EventOffer, TaskRowFacts};
 use cal_core::view_days::{other_period, view_days, DatedView};
 use cal_core::visibility::SourceKind;
 use cal_core::{ColorSources, Event, Task, WallPolicy, Zone};
 use chrono::{DateTime, NaiveDate, NaiveTime, Timelike, Utc};
+use serde::Deserialize;
 use serde_json::json;
 
+use crate::check_in::{points, OfCheckIn};
 use crate::engine::{Answer, Engine};
 use crate::screen::{Act, Block, Entry, Icon, Layout, Screen, Tab, View};
 use crate::shelf::{inside, with_sections, Shelf};
@@ -17,6 +19,13 @@ use crate::sources::Listed;
 use crate::words::Words;
 
 const MINUTES_PER_DAY: u16 = 24 * 60;
+
+/// What a day was marked with (`cal_core::day_marker::DayNote`).
+#[derive(Deserialize)]
+struct Note {
+    day: NaiveDate,
+    spoken: Message,
+}
 
 /// Some days, as they were read last.
 pub(crate) struct Calendar {
@@ -27,6 +36,9 @@ pub(crate) struct Calendar {
     pub(crate) days: Vec<NaiveDate>,
     pub(crate) window: CalendarWindow,
     pub(crate) shelf: Shelf,
+    notes: Vec<Note>,
+    /// There is something to check in with.
+    has_points: bool,
 }
 
 impl View {
@@ -68,6 +80,10 @@ impl Calendar {
         )?;
         let tasks = window.tasks.iter().map(|shown| &shown.task);
         shelf.read_sections(with_sections(tasks), engine, words);
+        // The calendar is there without them as well.
+        let around = json!({ "from": shown.first, "to": shown.last });
+        let notes = engine.ask("day_notes", &around).unwrap_or_default();
+        let has_points = points(engine).is_ok_and(|points| !points.is_empty());
         Ok(Self {
             view,
             day,
@@ -75,6 +91,8 @@ impl Calendar {
             days,
             window,
             shelf,
+            notes,
+            has_points,
         })
     }
 
@@ -127,7 +145,19 @@ impl Calendar {
         if let Some(text) = text {
             screen.body.insert(0, Block::Text { text });
         }
+        if self.view == View::Day && self.has_points {
+            let text = self.check_in(first, words);
+            let text = text.unwrap_or_else(|| words.text("dialogs.dayLog.openButton"));
+            let act = open_check_in(first);
+            screen.body.insert(0, Block::Row { text, act });
+        }
         screen
+    }
+
+    /// What `day` was marked with.
+    pub(crate) fn check_in(&self, day: NaiveDate, words: &Words) -> Option<String> {
+        let note = self.notes.iter().find(|note| note.day == day)?;
+        Some(words.say(&note.spoken))
     }
 
     /// The days one below the other.
@@ -140,6 +170,10 @@ impl Calendar {
                     day: Some(*day),
                 };
                 screen.heading(words.slot(Slot::Named { named: *day }), Some(open));
+                if let Some(text) = self.check_in(*day, words) {
+                    let act = open_check_in(*day);
+                    screen.body.push(Block::Row { text, act });
+                }
             }
             if let Some(held) = held {
                 self.show_day(held, words, screen);
@@ -293,6 +327,12 @@ impl Calendar {
             detail,
             ..entry
         }
+    }
+}
+
+pub(crate) fn open_check_in(day: NaiveDate) -> Act {
+    Act::CheckIn {
+        of: OfCheckIn::Day { day },
     }
 }
 

@@ -899,7 +899,6 @@ fn through(app: &mut App, answer: Answer<Value>, is_deleted: bool) {
         Ok(done) => done,
         Err(failure) => return app.failed_to_write(&failure),
     };
-    let said = app.words.say(&done.said);
     match (&mut app.place, done.task) {
         (Place::Task(editor), Some(task)) if !is_deleted && !done.to_create.is_empty() => {
             editor.goes_on(task, done.to_create);
@@ -907,5 +906,5 @@ fn through(app: &mut App, answer: Answer<Value>, is_deleted: bool) {
         _ if done.stands == "nothing" => {}
         _ => app.go_back(),
     }
-    app.notice = Some(said).filter(|said| !said.is_empty());
+    app.tell(&done.said, &done.stands);
 }

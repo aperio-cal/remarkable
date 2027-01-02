@@ -71,8 +71,10 @@ struct Choice {
 pub(crate) enum Come {
     /// Shown as it is, or started again.
     On(Errand),
+    /// Somebody left its question without an answer.
+    Left(Message),
     /// It stopped before it did anything, for this reason.
-    Stopped(Message),
+    Refused(Message),
     Through(Through, Answer<Value>),
 }
 
@@ -168,7 +170,7 @@ impl Errand {
                 asks.said.go = true;
                 Come::On(self)
             }
-            Ok(Step::Refused { why }) => Come::Stopped(why),
+            Ok(Step::Refused { why }) => Come::Refused(why),
             Ok(Step::Done(done)) => Come::Through(self.through, Ok(done)),
             Err(failure) => Come::Through(self.through, Err(failure)),
         }
@@ -186,7 +188,7 @@ impl Errand {
                 Come::On(self)
             }
             None if goes_on => Come::On(self),
-            None => Come::Stopped(question.left.unwrap_or_default()),
+            None => Come::Left(question.left.unwrap_or_default()),
         }
     }
 }

@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 
 use crate::accounts::Accounts;
 use crate::calendar::Calendar;
+use crate::check_in::{CheckIn, OfCheckIn, Points};
 use crate::device::Device;
 use crate::editor::{Editor, Turned};
 use crate::engine::{taken, Answer, Engine};
@@ -43,6 +44,8 @@ use crate::zone;
 /// How long it waits for more of the same before it draws what is new: much comes at once, and
 /// drawing is slow there.
 const SETTLES_WITHIN: Duration = Duration::from_secs(1);
+/// How long it says that something was done, as the desktop does.
+const SAYS_FOR: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 10_000 });
 
 /// What the app is told from beside: whoever runs it hands it back with [`App::hear`].
 pub enum News {
@@ -56,6 +59,8 @@ pub enum News {
     Pressed(String, Answer<Value>),
     /// What changed lately is to be read now.
     Settled,
+    /// The notice of this number was there for long enough.
+    Faded(u64),
 }
 
 /// Takes the news, from any thread.
@@ -102,8 +107,10 @@ pub struct App {
     asking: Option<(Question, Act)>,
     /// What was answered to it so far.
     answers: Answers,
-    /// What came of the last tap, until the next one.
-    pub(crate) notice: Option<String>,
+    /// What came of the last tap, until the next one at most.
+    notice: Option<String>,
+    /// How many there were so far.
+    notices: u64,
 }
 
 /// Where one is.
@@ -125,6 +132,10 @@ pub(crate) enum Place {
     Look,
     /// What is set for all devices alike, and what of it was opened, the innermost last.
     Settings(Vec<Setting>),
+    /// What a day was like.
+    CheckIn(CheckIn),
+    /// The points for that.
+    Points(Box<Points>),
     Accounts {
         page: Box<Accounts>,
         /// The way back leads to where the tablet syncs: one for that was missing.
@@ -147,6 +158,8 @@ impl Place {
 
     fn page(&mut self) -> Option<&mut dyn Page> {
         match self {
+            Self::CheckIn(page) => Some(page),
+            Self::Points(page) => Some(page.as_mut()),
             Self::Accounts { page, .. } => Some(page.as_mut()),
             Self::Syncing(page) => Some(page.as_mut()),
             Self::Join(page) => Some(page.as_mut()),
@@ -159,6 +172,7 @@ impl Place {
 #[derive(Deserialize)]
 struct TaskDone {
     said: Message,
+    stands: String,
 }
 
 impl App {
@@ -191,6 +205,7 @@ impl App {
             asking: None,
             answers: Answers::new(),
             notice: None,
+            notices: 0,
         }
     }
 
@@ -228,6 +243,8 @@ impl App {
     pub fn hear(&mut self, news: News) {
         match news {
             News::Told(event) => self.told(event),
+            News::Faded(number) if number == self.notices => self.notice = None,
+            News::Faded(_) => {}
             News::Settled => {
                 self.is_settling = false;
                 self.speak();
@@ -236,7 +253,7 @@ impl App {
             News::Pressed(task, answer) => {
                 self.pressed.remove(&task);
                 match answer.and_then(taken) {
-                    Ok(TaskDone { said }) => self.notice = Some(self.words.say(&said)),
+                    Ok(TaskDone { said, stands }) => self.tell(&said, &stands),
                     Err(failure) => self.failed_to_write(&failure),
                 }
                 self.look_again();
@@ -257,14 +274,16 @@ impl App {
 
     fn told(&mut self, event: HostEvent) {
         match event {
-            HostEvent::SyncStatus(news) if !news.said.0.is_empty() => {
-                self.notice = Some(self.words.say(&news.said));
-            }
-            HostEvent::RefreshFailures(said) if !said.0.is_empty() => {
-                self.notice = Some(self.words.say(&said));
-            }
+            HostEvent::SyncStatus(news) if !news.said.0.is_empty() => match news.urgent {
+                true => self.warn(&news.said),
+                false => self.say(&news.said),
+            },
+            HostEvent::RefreshFailures(said) if !said.0.is_empty() => self.warn(&said),
             HostEvent::CacheRefresh(status) => self.is_fetching = status.refreshing,
-            HostEvent::CacheUpdated(_) | HostEvent::Settings(_) | HostEvent::Upcoming => {
+            HostEvent::CacheUpdated(_)
+            | HostEvent::Settings(_)
+            | HostEvent::Upcoming
+            | HostEvent::DayMarkers => {
                 if let (false, Some(engine)) = (self.is_settling, &self.engine) {
                     self.is_settling = true;
                     let ear = self.ear.clone();
@@ -372,7 +391,9 @@ impl App {
                 if self.engine.is_some() {
                     self.place = Place::Settings(Vec::new());
                 }
-                self.notice = kept.err().map(|err| format!("{err:#}"));
+                if let Err(err) = kept {
+                    self.put(format!("{err:#}"));
+                }
             }
             (Act::Show { view, day }, ..) => self.show(view, day)?,
             (Act::OpenTasks, ..) => self.show_tasks()?,
@@ -428,7 +449,23 @@ impl App {
                 let editor = TaskEditor::of(task, from, engine, &self.words)?;
                 self.place = Place::Task(Box::new(editor));
             }
-            (Act::Back, _, Place::Home | Place::Look | Place::Birthday(_)) => self.go_back(),
+            (Act::Back, _, Place::Home | Place::Look | Place::Birthday(_) | Place::CheckIn(_)) => {
+                self.go_back();
+            }
+            (Act::Back, _, Place::Points(page)) => {
+                self.place = match page.day {
+                    Some(day) => Place::CheckIn(CheckIn(day)),
+                    None => Place::Settings(Vec::new()),
+                };
+            }
+            (Act::CheckIn { of }, ..) => match of {
+                OfCheckIn::Day { day } => self.place = Place::CheckIn(CheckIn(day)),
+                OfCheckIn::Points { day } => {
+                    self.place = Place::Points(Box::new(Points::new(day)));
+                }
+                // From a page that is not there any more.
+                _ => {}
+            },
             (Act::Back, _, Place::Settings(open)) if !open.is_empty() => {
                 open.pop();
             }
@@ -515,7 +552,7 @@ impl App {
                         }
                         self.say(&said);
                     }
-                    Turned::Stays(why) => self.say(&why),
+                    Turned::Stays(why) => self.warn(&why),
                     Turned::Asks(question) => self.asking = Some((question, act.clone())),
                     Turned::Fetches(errand) => self.run(errand),
                 }
@@ -524,7 +561,7 @@ impl App {
             Act::FindZone => {}
             Act::Save => match editor.save(words) {
                 Ok(errand) => self.run(errand),
-                Err(why) => self.say(&why),
+                Err(why) => self.warn(&why),
             },
             Act::Delete => {
                 let errand = editor.delete(words);
@@ -555,6 +592,7 @@ impl App {
         match page.tapped(act, engine, &self.words)? {
             Led::Past => return Ok(false),
             Led::Done => {}
+            Led::Came(done) => self.tell(&done.said, &done.stands),
             Led::Runs(errand) => {
                 let is_open = !self.device.encrypts && errand.brings_secrets();
                 let may_keep = may_keep_secrets(&self.answers);
@@ -588,7 +626,7 @@ impl App {
         });
         match engine.ask("open_event", &asked)? {
             Step::Ask(question) => self.asking = Some((question, act)),
-            Step::Refused { why } => self.say(&why),
+            Step::Refused { why } => self.warn(&why),
             Step::Done(it) => {
                 self.place = event_editor::opened(it, from, engine, &self.words)?;
             }
@@ -602,9 +640,31 @@ impl App {
         self.engine.as_ref()
     }
 
-    /// Show it, until the next tap.
+    /// Show it for a while, or until the next tap.
     pub(crate) fn say(&mut self, said: &Message) {
-        self.notice = Some(self.words.say(said)).filter(|said| !said.is_empty());
+        self.put(self.words.say(said));
+        if let (Some(_), Some(engine)) = (&self.notice, &self.engine) {
+            let (ear, number) = (self.ear.clone(), self.notices);
+            engine.later(SAYS_FOR, move || ear(News::Faded(number)));
+        }
+    }
+
+    /// Show what somebody has to know, until the next tap.
+    pub(crate) fn warn(&mut self, why: &Message) {
+        self.put(self.words.say(why));
+    }
+
+    /// Show what became of something, of which so much `stands` (`cal_core::outcome::Stands`).
+    pub(crate) fn tell(&mut self, said: &Message, stands: &str) {
+        match stands {
+            "whole" => self.say(said),
+            _ => self.warn(said),
+        }
+    }
+
+    fn put(&mut self, notice: String) {
+        self.notices += 1;
+        self.notice = Some(notice).filter(|notice| !notice.is_empty());
     }
 
     /// Read the calendar and go there.
@@ -680,7 +740,7 @@ impl App {
     }
 
     pub(crate) fn failed_to_read(&mut self, failure: &Failure) {
-        self.notice = Some(self.words.say(&read_failed(failure)));
+        self.warn(&read_failed(failure));
     }
 
     /// To the calendar of today, or to the first steps where there is nothing in it yet.
@@ -696,7 +756,8 @@ impl App {
     fn go_on(&mut self, come: Come) {
         match come {
             Come::On(errand) => self.run(errand),
-            Come::Stopped(why) => self.say(&why),
+            Come::Left(said) => self.say(&said),
+            Come::Refused(why) => self.warn(&why),
             Come::Through(through, answer) => through(self, answer),
         }
     }
@@ -724,7 +785,7 @@ impl App {
 
     /// Something that was to be written, or sent, was not.
     pub(crate) fn failed_to_write(&mut self, failure: &Failure) {
-        self.notice = Some(self.words.say(&write_failed_said(failure)));
+        self.warn(&write_failed_said(failure));
     }
 
     /// Open the engine on the clock of the zone that was chosen; ask for one where none was.
@@ -804,6 +865,8 @@ impl App {
                 back: self.back(),
                 ..or_why(self.settings(open))
             },
+            Place::CheckIn(check_in) => page(check_in),
+            Place::Points(points) => page(points.as_ref()),
             Place::Accounts { page: accounts, .. } => page(accounts.as_ref()),
             Place::Syncing(syncing) => page(syncing.as_ref()),
             Place::Join(join) => page(join.as_ref()),
@@ -1125,6 +1188,33 @@ mod tests {
         let mut device = Device::new(dir.path());
         let screen = device.type_and_tap(&[("city", "xyzzy")], Act::FindZone);
         assert!(says(&screen, "Keine Zeitzone passt zu „xyzzy“."));
+    }
+
+    #[test]
+    fn what_was_done_is_said_for_a_while_and_what_was_not_until_the_next_tap() {
+        let _alone = CLOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let mut device = Device::in_berlin(dir.path());
+        let hear_it_fade = |device: &mut Device| loop {
+            let news = device.news.recv().unwrap();
+            let is_it = matches!(news, News::Faded(_));
+            device.app.hear(news);
+            if is_it {
+                return device.app.screen().notice;
+            }
+        };
+        let (done, failed) = (words::own("saving").into(), words::own("deleting").into());
+        device.app.tell(&done, "whole");
+        assert!(device.app.screen().notice.is_some());
+        assert_eq!(hear_it_fade(&mut device), None);
+
+        // The time of the one before is not that of the next.
+        device.app.tell(&done, "whole");
+        device.app.tell(&failed, "nothing");
+        let notice = device.app.screen().notice;
+        assert!(notice.is_some());
+        assert_eq!(hear_it_fade(&mut device), notice);
+        assert_eq!(device.tap(Act::OpenLook).notice, None);
     }
 
     #[test]

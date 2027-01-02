@@ -7,6 +7,7 @@ mod accounts;
 mod adapters;
 mod app;
 mod calendar;
+mod check_in;
 pub mod device;
 mod editor;
 pub mod engine;

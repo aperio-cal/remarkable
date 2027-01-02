@@ -755,7 +755,7 @@ fn saved(app: &mut App, answer: Answer<Value>) {
         Err(failure) => return app.failed_to_write(&failure),
     };
     if saved.stands == "nothing" {
-        return app.say(&saved.said);
+        return app.warn(&saved.said);
     }
     if let (Place::Event(editor), Some(engine)) = (&app.place, app.engine()) {
         if saved.written.is_some_and(|written| written.part == "new") {
@@ -765,7 +765,7 @@ fn saved(app: &mut App, answer: Answer<Value>) {
         }
     }
     app.go_back();
-    app.say(&with_mails(saved.said, &saved.to_send));
+    say_with_mails(app, saved.said, &saved.stands, &saved.to_send);
     if let Some(change) = saved.carry {
         app.run(carry(&json!(change), &app.words));
     }
@@ -782,17 +782,18 @@ fn removed(app: &mut App, answer: Answer<Value>) {
     match answer.and_then(taken::<Removed>) {
         Ok(removed) => {
             app.go_back();
-            app.say(&with_mails(removed.said, &removed.to_send));
+            say_with_mails(app, removed.said, "whole", &removed.to_send);
         }
         Err(failure) => app.failed_to_write(&failure),
     }
 }
 
-/// `said`, and that the guests are to be told by mail. There is no program for mails here.
-fn with_mails(said: Message, to_send: &[Value]) -> Message {
+/// Say what became of it, and that the guests are to be told by mail. There is no program for
+/// mails here.
+fn say_with_mails(app: &mut App, said: Message, stands: &str, to_send: &[Value]) {
     match to_send.is_empty() {
-        true => said,
-        false => said.then(own("event.toSend")),
+        true => app.tell(&said, stands),
+        false => app.warn(&said.then(own("event.toSend"))),
     }
 }
 
