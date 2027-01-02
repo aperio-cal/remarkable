@@ -97,7 +97,7 @@ impl Errand {
                 | "save_account"
                 | "set_account_secret"
                 | "enable_sync_encryption"
-                | "adopt_remote_encryption"
+                | "answer_sync_question"
         )
     }
 

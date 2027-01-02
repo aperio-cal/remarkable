@@ -275,6 +275,45 @@ fn what_another_device_did_is_met_here() {
     assert!(says(&devices, none));
 }
 
+/// What another device did to the whole dataset waits for a yes: that it encrypts no more, and
+/// that it was begun anew.
+#[test]
+fn what_became_of_the_dataset_is_asked_about() {
+    let folder = tempfile::tempdir().unwrap();
+    let place = folder.path().to_str().unwrap();
+    let (mut one, _) = Device::new(TODAY);
+    let (mut two, _) = Device::new(TODAY);
+    let sync = |device: &mut Device| {
+        device.tap(Act::OpenSyncing);
+        device.press("Jetzt synchronisieren")
+    };
+    join(&mut one, place, "sesame");
+    join(&mut two, place, "sesame");
+    two.press("Beitreten");
+    one.tap(Act::OpenSyncing);
+    one.press(ENCRYPTION);
+    one.type_and_press(&[("old", "sesame")], "Verschlüsselung deaktivieren");
+    one.press("Verschlüsselung deaktivieren");
+    let met = sync(&mut two);
+    let title = "# Die Verschlüsselung wurde auf einem anderen Gerät ausgeschaltet";
+    assert!(says(&met, title), "{met:?}");
+    assert!(!met.has_field("its"));
+    let along = two.press("Auch hier ausschalten");
+    assert!(!says(&along, title));
+    assert_eq!(value(&along, ENCRYPTION), "aus");
+
+    std::fs::remove_dir_all(folder.path()).unwrap();
+    let (mut three, _) = Device::new(TODAY);
+    join(&mut three, place, "");
+    let met = sync(&mut two);
+    let title = "# Im Sync-Speicher liegt ein anderer Datensatz";
+    assert!(says(&met, title), "{met:?}");
+    two.press("Zusammenführen …");
+    let joined = two.press("Verbinden");
+    assert!(!says(&joined, title), "{joined:?}");
+    assert!(!says(&sync(&mut two), title));
+}
+
 /// Where an account is chosen whose dataset was encrypted meanwhile, it asks for the passphrase
 /// right there.
 #[test]
