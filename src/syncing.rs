@@ -33,13 +33,13 @@ pub enum OfSync {
         account: String,
     },
     Disconnect,
-    /// Bring the tablet up to date after it was away for too long.
-    Resume,
+    /// Say yes to what the sync waits for, if it still is that.
+    Answer {
+        about: String,
+    },
     Encrypt,
     Decrypt,
     ChangePassphrase,
-    /// Go along with what another device encrypted.
-    GoAlong,
     /// The others call this device as it was typed.
     Name,
     /// Take a device off the list.
@@ -80,7 +80,7 @@ pub(crate) struct Syncing {
 // The fields, by their ids.
 /// Of the dataset at the account that is chosen.
 const OPENS: &str = "opens";
-/// Of the dataset another device encrypted.
+/// What the sync waits for asks for it.
 const ITS: &str = "its";
 const FIRST: &str = "first";
 const OLD: &str = "old";
@@ -93,6 +93,8 @@ pub(crate) struct Where {
     pub current: Option<String>,
     pub state: Message,
     pub through: Option<Message>,
+    /// What lies there and cannot be read.
+    unread: Option<Message>,
     status: Message,
     groups: Vec<Group>,
 }
@@ -129,8 +131,18 @@ struct Standing {
     last_synced_at: Option<DateTime<Utc>>,
     e2e_enabled: bool,
     sustained_failure: bool,
-    stale_device_since: Option<Value>,
-    last_error_code: Option<String>,
+    question: Option<Waits>,
+}
+
+/// What the sync waits for (`host_core::sync_standing::SyncQuestion`).
+#[derive(Deserialize)]
+struct Waits {
+    about: String,
+    title: Message,
+    text: Message,
+    passphrase: Option<Message>,
+    yes: Message,
+    busy_label: Message,
 }
 
 /// `host_core::sync_actions::SyncDevices`.
@@ -246,9 +258,20 @@ impl Syncing {
                 let busy = words.own("sync.disconnecting");
                 Errand::new("disconnect_sync", json!({}), busy, done).asks()
             }
-            OfSync::Resume => {
-                let busy = words.text("syncStaleResume.applying");
-                Errand::new("resume_stale_device", json!({}), busy, done)
+            OfSync::Answer { about } => {
+                let standing: Standing = engine.ask("get_sync_status", &json!({}))?;
+                // It is over meanwhile, or another: how the sync stands is read again.
+                let waits = standing.question.filter(|it| it.about == *about);
+                let Some(waits) = waits else {
+                    return Ok(round(words));
+                };
+                let yes = json!({
+                    "about": about,
+                    "passphrase": self.typed(ITS),
+                    "lang": words.language,
+                });
+                let busy = words.say(&waits.busy_label);
+                Errand::new("answer_sync_question", yes, busy, done).asks()
             }
             OfSync::Encrypt => {
                 let busy = text("enableE2eRunning");
@@ -262,10 +285,6 @@ impl Syncing {
                 let both = json!({ "old": self.typed(OLD), "new": self.typed(NEW) });
                 let busy = text("passphraseChangeRunning");
                 Errand::new("change_sync_passphrase", both, busy, done)
-            }
-            OfSync::GoAlong => {
-                let busy = text("adoptRemoteE2eRunning");
-                Errand::new("adopt_remote_encryption", passphrase(ITS), busy, done)
             }
             OfSync::Name => {
                 let name = json!({ "name": self.typed(DEVICE) });
@@ -364,6 +383,7 @@ impl Syncing {
         let standing: Standing = engine.ask("get_sync_status", &json!({}))?;
         screen.text(words.say(&at.state));
         screen.text(words.say(&at.through.clone().unwrap_or_default()));
+        screen.text(words.say(&at.unread.clone().unwrap_or_default()));
         if standing.configured {
             screen.text(match standing.last_synced_at {
                 Some(moment) => {
@@ -376,23 +396,21 @@ impl Syncing {
         }
         if let Some(outdated) = &standing.outdated {
             screen.text(words.say(outdated));
-        } else if standing.last_error_code.as_deref() == Some("encryption_required") {
-            screen.heading(text("adoptRemoteE2eTitle"), None);
-            screen.text(text("adoptRemoteE2eHint"));
-            self.secret(ITS, "adoptRemoteE2ePassphraseLabel", words, screen);
-            screen.button(text("adoptRemoteE2eAction"), does(OfSync::GoAlong));
+        } else if let Some(waits) = &standing.question {
+            screen.heading(words.say(&waits.title), None);
+            screen.text(words.say(&waits.text));
+            if let Some(label) = &waits.passphrase {
+                let value = self.typed(ITS).to_owned();
+                screen.field(ITS, words.say(label), value, Input::Secret);
+            }
+            let about = waits.about.clone();
+            screen.button(words.say(&waits.yes), does(OfSync::Answer { about }));
         } else if !standing.failure.0.is_empty() {
             let why = words.say(&standing.failure);
             screen.text(format!("{}: {why}", text("errorPrefix")));
             if standing.sustained_failure {
                 screen.text(words.text("syncStatus.sustainedFailure"));
             }
-        }
-        if standing.stale_device_since.is_some() {
-            screen.heading(words.text("syncStaleResume.title"), None);
-            screen.text(words.text("syncStaleResume.mergeHint"));
-            let go_on = words.text("syncStaleResume.actionContinue");
-            screen.button(go_on, does(OfSync::Resume));
         }
         if standing.configured {
             screen.button(text("syncNow"), Act::SyncNow);
@@ -415,7 +433,10 @@ impl Syncing {
                 true => "sync.on",
                 false => "sync.off",
             });
-            line(words.own("sync.encryption"), on, Part::Encryption, screen);
+            // It waits for an answer first.
+            if standing.question.is_none() {
+                line(words.own("sync.encryption"), on, Part::Encryption, screen);
+            }
             let devices = text("devicesTitle");
             line(devices, String::new(), Part::Devices, screen);
         }
