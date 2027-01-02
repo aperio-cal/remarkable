@@ -130,7 +130,7 @@ impl Shelf {
         });
         let colors = ColorSources {
             label: task.color_label.clone(),
-            section: section.and_then(|one| self.section_color(one)),
+            section: section.and_then(|one| self.color_of(one.color_label.as_ref())),
             ..inside(list)
         };
         // A turn to come is not done yet, whatever the one is that stands there now.
@@ -162,9 +162,10 @@ impl Shelf {
         }
     }
 
-    fn section_color(&self, section: &Section) -> Option<String> {
+    /// What the colour `id` looks like.
+    pub fn color_of(&self, id: Option<&ColorLabelId>) -> Option<String> {
         self.color(&ColorSources {
-            label: section.color_label.clone(),
+            label: id.cloned(),
             ..ColorSources::default()
         })
     }

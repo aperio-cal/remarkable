@@ -1,5 +1,8 @@
-//! A page with fields that are not about an appointment or a task: joining the sync, the accounts,
-//! and how this tablet syncs. [`crate::app`] hands it every tap first.
+//! A page that is not about an appointment or a task: joining the sync, the accounts, how this
+//! tablet syncs, and the check-in. [`crate::app`] hands it every tap first.
+
+use cal_core::message::Message;
+use serde::Deserialize;
 
 use crate::engine::{Answer, Engine};
 use crate::errand::Errand;
@@ -22,5 +25,23 @@ pub(crate) enum Led {
     /// It is not for the page.
     Past,
     Done,
+    /// Done, or not, and it says so.
+    Came(Done),
     Runs(Box<Errand>),
+}
+
+/// What became of something (`cal_core::outcome::Outcome`).
+#[derive(Deserialize)]
+pub(crate) struct Done {
+    pub said: Message,
+    pub stands: String,
+}
+
+impl Done {
+    pub fn whole(said: impl Into<Message>) -> Self {
+        Self {
+            said: said.into(),
+            stands: "whole".into(),
+        }
+    }
 }

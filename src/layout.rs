@@ -7,7 +7,7 @@ use cal_core::settings::{DayViewMode, Settings};
 use chrono::{Datelike, NaiveTime, Timelike};
 use serde::{Deserialize, Serialize};
 
-use crate::calendar::{minute, Calendar};
+use crate::calendar::{minute, open_check_in, Calendar};
 use crate::screen::{Act, Block, Choice, DayOfHours, Entry, Hour, Placed, Screen, View};
 use crate::words::Words;
 
@@ -118,6 +118,14 @@ impl Calendar {
             if self.view == View::Week {
                 cut(&mut shown.above, &act, words);
                 cut(&mut shown.below, &act, words);
+                if let Some(title) = self.check_in(*day, words) {
+                    let check_in = Entry {
+                        title,
+                        act: Some(open_check_in(*day)),
+                        ..Entry::default()
+                    };
+                    shown.above.insert(0, check_in);
+                }
             }
             shown
         });

@@ -187,7 +187,7 @@ pub(crate) fn place(engine: &Engine, words: &Words) -> Answer<Where> {
 pub(crate) fn round(words: &Words) -> Errand {
     let then = |app: &mut App, answer: Answer<Value>| {
         if let Err(failure) = answer {
-            app.say(&sync_failure(failure.code.as_deref(), &failure.message));
+            app.warn(&sync_failure(failure.code.as_deref(), &failure.message));
         }
     };
     let by_you = json!({ "trigger": "manual" });
@@ -591,7 +591,7 @@ fn page(app: &mut App) -> Option<&mut Syncing> {
 fn became(app: &mut App, answer: Answer<Value>) -> Option<Became> {
     match answer.and_then(taken::<Became>) {
         Ok(became) => {
-            app.say(&became.said);
+            app.tell(&became.said, &became.stands);
             if became.stands != "nothing" {
                 if let Some(page) = page(app) {
                     page.typed.retain(|id, _| id == DEVICE);

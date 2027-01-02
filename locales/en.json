@@ -79,6 +79,11 @@
   "event": {
     "toSend": "The tablet has no mail app. Please tell the guests yourself."
   },
+  "checkIn": {
+    "why": "Tap what was true. It is saved at once.",
+    "points": "Edit check-in items",
+    "symbolHint": "Optional. Your other devices show it in the compact overviews; mostly it is an emoji."
+  },
   "saving": "Saving …",
   "deleting": "Deleting …",
   "alone": "{{it}}"

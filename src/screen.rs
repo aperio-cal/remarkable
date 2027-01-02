@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use crate::accounts::OfAccounts;
+pub use crate::check_in::OfCheckIn;
 pub use crate::layout::Layout;
 pub use crate::settings::{Change, Setting};
 pub use crate::syncing::{OfSync, Part};
@@ -308,6 +309,8 @@ pub enum Act {
     OpenSyncing,
     /// Something with that.
     Syncing { of: OfSync },
+    /// What a day was like, or the points for that.
+    CheckIn { of: OfCheckIn },
     /// To the form that joins the sync.
     OpenJoin,
     /// The open form is to be for an account, or a place, of this kind.

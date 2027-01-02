@@ -182,7 +182,10 @@ fn joined(app: &mut App, answer: Answer<Value>) {
                     said.0.push(spoken(signed_out));
                 }
             }
-            app.notice = Some(app.words.say(&said));
+            match chosen.signed_out.is_empty() {
+                true => app.tell(&said, &chosen.stands),
+                false => app.warn(&said),
+            }
         }
         Err(failure) => app.failed_to_write(&failure),
     }

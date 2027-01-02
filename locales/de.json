@@ -79,6 +79,11 @@
   "event": {
     "toSend": "Das Tablet hat kein Mailprogramm. Sag den Teilnehmern selbst Bescheid."
   },
+  "checkIn": {
+    "why": "Tippe an, was zutraf. Es ist sofort gespeichert.",
+    "points": "Check-in-Punkte bearbeiten",
+    "symbolHint": "Nicht nötig. Auf deinen anderen Geräten steht es in den kompakten Übersichten, meist ist es ein Emoji."
+  },
   "saving": "Wird gespeichert …",
   "deleting": "Wird gelöscht …",
   "alone": "{{it}}"

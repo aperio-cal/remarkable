@@ -490,7 +490,7 @@ fn saved(app: &mut App, answer: Answer<Value>) {
             if let (true, Some(page)) = (done.stands != "nothing", page(app)) {
                 *page = done.notice.map_or(Accounts::List, Accounts::Notice);
             }
-            app.say(&done.said);
+            app.tell(&done.said, &done.stands);
         }
         Err(failure) => app.failed_to_write(&failure),
     }
@@ -517,7 +517,7 @@ fn renamed(app: &mut App, answer: Answer<Value>) {
 /// The form stays as it is.
 pub(crate) fn told(app: &mut App, answer: Answer<Value>) {
     match answer.and_then(taken::<Done>) {
-        Ok(done) => app.say(&done.said),
+        Ok(done) => app.tell(&done.said, &done.stands),
         Err(failure) => app.failed_to_write(&failure),
     }
 }
@@ -529,15 +529,20 @@ fn filled(app: &mut App, answer: Answer<Value>) {
     struct Found {
         values: Map<String, Value>,
         said: Message,
+        stands: String,
     }
     match answer.and_then(taken::<Found>) {
-        Ok(Found { values, said }) => {
+        Ok(Found {
+            values,
+            said,
+            stands,
+        }) => {
             if let Some(Accounts::Form(opened)) = page(app) {
                 if let Some(form) = &mut opened.form {
                     form.fill(values);
                 }
             }
-            app.say(&said);
+            app.tell(&said, &stands);
         }
         Err(failure) => app.failed_to_write(&failure),
     }

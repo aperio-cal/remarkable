@@ -7,9 +7,9 @@ desktop and the phone are built on as well; it is here as the submodule `core/`.
 **This is a beginning.** The app asks for your time zone, joins the sync of your other devices,
 which brings your accounts, and shows a day or a week with your appointments and tasks, as a list
 or on a grid of hours, and the task list. Appointments and tasks can be written, changed and
-deleted, and tasks ticked off. Accounts can be added and changed on the tablet as well, and where
-it syncs. Only those that sign in on a web page (Google, Microsoft, Webex, Dropbox) have to come
-from another device.
+deleted, and tasks ticked off, and a day can be marked with what it was like (check-in). Accounts
+can be added and changed on the tablet as well, and where it syncs. Only those that sign in on a
+web page (Google, Microsoft, Webex, Dropbox) have to come from another device.
 
 It is made for and tried on the Paper Pro Move. For the Paper Pro, the Paper Pure and the
 reMarkable 1 and 2 it is built as well, and draws everything as large in the hand, but nobody has
@@ -54,8 +54,8 @@ first one.
   with, and `src/sources.rs` lists the calendars and task lists.
 - `src/settings.rs` shows what is set for all devices, as far as the tablet follows it.
 - `src/accounts.rs` lists the accounts and shows the form each adapter declares (`src/form.rs`),
-  `src/syncing.rs` is how the tablet syncs and `src/join.rs` how it joins. `src/page.rs` says what
-  the three are to the app.
+  `src/syncing.rs` is how the tablet syncs and `src/join.rs` how it joins. `src/check_in.rs` is what
+  a day was like, and the points for that. `src/page.rs` says what they all are to the app.
 - `src/event_editor.rs` is the form of an appointment and `src/task_editor.rs` that of a task;
   `src/editor.rs` says what both are to the app. `src/repeat.rs` holds the fields of a repetition,
   and `src/pick.rs` how a day, a time or a time zone is chosen.
