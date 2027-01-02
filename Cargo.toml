@@ -29,16 +29,16 @@ plugin-core = { path = "core/crates/plugin-core" }
 sync-engine = { path = "core/crates/sync-engine" }
 # The adapters, each from a repository of its own and linked in (`src/adapters.rs`). A newer one
 # comes with a newer tag.
-adapter-caldav-plugin = { git = "https://github.com/aperio-cal/caldav", tag = "v0.3.3" }
+adapter-caldav-plugin = { git = "https://github.com/aperio-cal/caldav", tag = "v0.3.4" }
 adapter-dropbox-plugin = { git = "https://github.com/aperio-cal/dropbox", tag = "v0.3.1" }
-adapter-ews-plugin = { git = "https://github.com/aperio-cal/ews", tag = "v0.3.4" }
+adapter-ews-plugin = { git = "https://github.com/aperio-cal/ews", tag = "v0.3.5" }
 adapter-ftp-plugin = { git = "https://github.com/aperio-cal/ftp", tag = "v0.3.2" }
-adapter-google-plugin = { git = "https://github.com/aperio-cal/google", tag = "v0.3.3" }
+adapter-google-plugin = { git = "https://github.com/aperio-cal/google", tag = "v0.3.4" }
 adapter-ical-plugin = { git = "https://github.com/aperio-cal/ical", tag = "v0.3.1" }
-adapter-microsoft-graph-plugin = { git = "https://github.com/aperio-cal/microsoft-graph", tag = "v0.3.2" }
+adapter-microsoft-graph-plugin = { git = "https://github.com/aperio-cal/microsoft-graph", tag = "v0.3.3" }
 adapter-sftp-plugin = { git = "https://github.com/aperio-cal/sftp", tag = "v0.3.2" }
-adapter-todoist-plugin = { git = "https://github.com/aperio-cal/todoist", tag = "v0.3.2" }
-adapter-vikunja-plugin = { git = "https://github.com/aperio-cal/vikunja", tag = "v0.3.1" }
+adapter-todoist-plugin = { git = "https://github.com/aperio-cal/todoist", tag = "v0.3.3" }
+adapter-vikunja-plugin = { git = "https://github.com/aperio-cal/vikunja", tag = "v0.3.2" }
 adapter-webdav-plugin = { git = "https://github.com/aperio-cal/webdav", tag = "v0.3.2" }
 adapter-webex-plugin = { git = "https://github.com/aperio-cal/webex", tag = "v0.3.1" }
 anyhow = "1"

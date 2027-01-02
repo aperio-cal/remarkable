@@ -4,8 +4,8 @@ version = 4
 
 [[package]]
 name = "adapter-caldav"
-version = "0.3.3"
-source = "git+https://github.com/aperio-cal/caldav?tag=v0.3.3#7ebec0e506bbe6fb15fc5b69b24d6c0004ef0d1e"
+version = "0.3.4"
+source = "git+https://github.com/aperio-cal/caldav?tag=v0.3.4#bd71917f2c02f1293093fa77bc5456ff2e263dec"
 dependencies = [
  "async-trait",
  "base64",
@@ -25,8 +25,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-caldav-plugin"
-version = "0.3.3"
-source = "git+https://github.com/aperio-cal/caldav?tag=v0.3.3#7ebec0e506bbe6fb15fc5b69b24d6c0004ef0d1e"
+version = "0.3.4"
+source = "git+https://github.com/aperio-cal/caldav?tag=v0.3.4#bd71917f2c02f1293093fa77bc5456ff2e263dec"
 dependencies = [
  "adapter-caldav",
  "chrono",
@@ -92,8 +92,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-ews"
-version = "0.3.4"
-source = "git+https://github.com/aperio-cal/ews?tag=v0.3.4#895bea0f992723592131a8c1ce41230524d9a514"
+version = "0.3.5"
+source = "git+https://github.com/aperio-cal/ews?tag=v0.3.5#0c235337f0e826fab95205d16f186efaba28d476"
 dependencies = [
  "async-trait",
  "base64",
@@ -118,8 +118,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-ews-plugin"
-version = "0.3.4"
-source = "git+https://github.com/aperio-cal/ews?tag=v0.3.4#895bea0f992723592131a8c1ce41230524d9a514"
+version = "0.3.5"
+source = "git+https://github.com/aperio-cal/ews?tag=v0.3.5#0c235337f0e826fab95205d16f186efaba28d476"
 dependencies = [
  "adapter-ews",
  "chrono",
@@ -156,8 +156,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-google"
-version = "0.3.3"
-source = "git+https://github.com/aperio-cal/google?tag=v0.3.3#234c1d8d4000eb633fab04d96dfd2473a459f005"
+version = "0.3.4"
+source = "git+https://github.com/aperio-cal/google?tag=v0.3.4#ccf569ebb7c82474f9e2fb8f5d034f786bf07174"
 dependencies = [
  "async-trait",
  "base64",
@@ -179,8 +179,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-google-plugin"
-version = "0.3.3"
-source = "git+https://github.com/aperio-cal/google?tag=v0.3.3#234c1d8d4000eb633fab04d96dfd2473a459f005"
+version = "0.3.4"
+source = "git+https://github.com/aperio-cal/google?tag=v0.3.4#ccf569ebb7c82474f9e2fb8f5d034f786bf07174"
 dependencies = [
  "adapter-google",
  "base64",
@@ -238,8 +238,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-microsoft-graph"
-version = "0.3.2"
-source = "git+https://github.com/aperio-cal/microsoft-graph?tag=v0.3.2#c82acc0e8dae254813ae9a02c9a15486d72cae25"
+version = "0.3.3"
+source = "git+https://github.com/aperio-cal/microsoft-graph?tag=v0.3.3#d230edfe999f3d56a14852a26fcff4de7796f7a1"
 dependencies = [
  "async-trait",
  "cal-core",
@@ -260,8 +260,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-microsoft-graph-plugin"
-version = "0.3.2"
-source = "git+https://github.com/aperio-cal/microsoft-graph?tag=v0.3.2#c82acc0e8dae254813ae9a02c9a15486d72cae25"
+version = "0.3.3"
+source = "git+https://github.com/aperio-cal/microsoft-graph?tag=v0.3.3#d230edfe999f3d56a14852a26fcff4de7796f7a1"
 dependencies = [
  "adapter-microsoft-graph",
  "plugin-sdk",
@@ -297,8 +297,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-todoist"
-version = "0.3.2"
-source = "git+https://github.com/aperio-cal/todoist?tag=v0.3.2#3d2badfc277b35e1fcfee9bc18d4e6482178ed19"
+version = "0.3.3"
+source = "git+https://github.com/aperio-cal/todoist?tag=v0.3.3#bb2802cbe2c8bb06ed99bca753b56085fda3a2de"
 dependencies = [
  "async-trait",
  "cal-core",
@@ -315,8 +315,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-todoist-plugin"
-version = "0.3.2"
-source = "git+https://github.com/aperio-cal/todoist?tag=v0.3.2#3d2badfc277b35e1fcfee9bc18d4e6482178ed19"
+version = "0.3.3"
+source = "git+https://github.com/aperio-cal/todoist?tag=v0.3.3#bb2802cbe2c8bb06ed99bca753b56085fda3a2de"
 dependencies = [
  "adapter-todoist",
  "plugin-sdk",
@@ -326,8 +326,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-vikunja"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/vikunja?tag=v0.3.1#d4a9f115f93a98831df3fd45e7dc4bb9429fb280"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/vikunja?tag=v0.3.2#2ef7e4242324c6c6f9278075ff980e0e44482be8"
 dependencies = [
  "async-trait",
  "cal-core",
@@ -343,8 +343,8 @@ dependencies = [
 
 [[package]]
 name = "adapter-vikunja-plugin"
-version = "0.3.1"
-source = "git+https://github.com/aperio-cal/vikunja?tag=v0.3.1#d4a9f115f93a98831df3fd45e7dc4bb9429fb280"
+version = "0.3.2"
+source = "git+https://github.com/aperio-cal/vikunja?tag=v0.3.2#2ef7e4242324c6c6f9278075ff980e0e44482be8"
 dependencies = [
  "adapter-vikunja",
  "plugin-sdk",

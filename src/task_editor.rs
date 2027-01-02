@@ -299,6 +299,9 @@ impl TaskEditor {
             let repeat = self.repeat_name(words);
             screen.line(text("recurrence.label"), repeat, choose("repeat"));
         }
+        if let Some(said) = &shown.repeat_to_read {
+            screen.line(text("recurrence.label"), words.say(said), None);
+        }
 
         if self.shelf.settings.priority_scale == PriorityScale::Two {
             let is_important = form.priority.is_important();
